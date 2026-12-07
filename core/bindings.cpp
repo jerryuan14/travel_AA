@@ -6,6 +6,7 @@ using namespace emscripten;
 using travel::CompletedTransferInput;
 using travel::ExpenseInput;
 using travel::GroupTotal;
+using travel::PairwiseSummary;
 using travel::SettlementResult;
 using travel::TransferSuggestion;
 
@@ -16,6 +17,7 @@ EMSCRIPTEN_BINDINGS(travel_aa_core) {
   register_vector<CompletedTransferInput>("CompletedTransferInputVector");
   register_vector<TransferSuggestion>("TransferSuggestionVector");
   register_vector<GroupTotal>("GroupTotalVector");
+  register_vector<PairwiseSummary>("PairwiseSummaryVector");
 
   value_object<ExpenseInput>("ExpenseInput")
       .field("categoryIndex", &ExpenseInput::categoryIndex)
@@ -40,6 +42,15 @@ EMSCRIPTEN_BINDINGS(travel_aa_core) {
       .field("groupIndex", &GroupTotal::groupIndex)
       .field("totalCents", &GroupTotal::totalCents);
 
+  value_object<PairwiseSummary>("PairwiseSummary")
+      .field("memberA", &PairwiseSummary::memberA)
+      .field("memberB", &PairwiseSummary::memberB)
+      .field("aPaidCents", &PairwiseSummary::aPaidCents)
+      .field("bPaidCents", &PairwiseSummary::bPaidCents)
+      .field("aOwesB", &PairwiseSummary::aOwesB)
+      .field("bOwesA", &PairwiseSummary::bOwesA)
+      .field("sharedExpenseCount", &PairwiseSummary::sharedExpenseCount);
+
   value_object<SettlementResult>("SettlementResult")
       .field("paidTotalCents", &SettlementResult::paidTotalCents)
       .field("paidCents", &SettlementResult::paidCents)
@@ -53,4 +64,5 @@ EMSCRIPTEN_BINDINGS(travel_aa_core) {
   function("analyze", &travel::analyze);
   function("expenseTotalCents", &travel::expenseTotalCents);
   function("expensePerPersonCents", &travel::expensePerPersonCents);
+  function("analyzePairwise", &travel::analyzePairwise);
 }

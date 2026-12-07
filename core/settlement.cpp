@@ -174,4 +174,78 @@ long long expensePerPersonCents(long long amountCents, int amountMode, int parti
   return amountCents / static_cast<long long>(participantCount);
 }
 
+std::vector<PairwiseSummary> analyzePairwise(const std::vector<ExpenseInput>& expenses,
+                                             int memberCount) {
+  std::vector<PairwiseSummary> summaries;
+  if (memberCount <= 0) {
+    return summaries;
+  }
+
+  for (int a = 0; a < memberCount; ++a) {
+    for (int b = a + 1; b < memberCount; ++b) {
+      summaries.push_back({a, b, 0, 0, 0, 0, 0});
+    }
+  }
+
+  for (const ExpenseInput& expense : expenses) {
+    if (!expense.paid || expense.amountCents < 0) {
+      continue;
+    }
+
+    std::vector<int> participants;
+    participants.reserve(expense.participantIndices.size());
+    for (int index : expense.participantIndices) {
+      if (validIndex(index, memberCount)) {
+        participants.push_back(index);
+      }
+    }
+    std::sort(participants.begin(), participants.end());
+    participants.erase(std::unique(participants.begin(), participants.end()),
+                       participants.end());
+    if (participants.empty()) {
+      continue;
+    }
+
+    long long totalCents = expense.amountCents;
+    if (expense.amountMode == 1) {
+      totalCents = expense.amountCents * static_cast<long long>(participants.size());
+    }
+
+    std::vector<long long> shares(memberCount, 0);
+    if (expense.amountMode == 1) {
+      for (int member : participants) {
+        shares[member] = expense.amountCents;
+      }
+    } else {
+      long long base = expense.amountCents / static_cast<long long>(participants.size());
+      long long remainder = expense.amountCents % static_cast<long long>(participants.size());
+      int remainderReceiver = participants.front();
+      if (std::find(participants.begin(), participants.end(), expense.payerIndex) != participants.end()) {
+        remainderReceiver = expense.payerIndex;
+      }
+      for (int member : participants) {
+        shares[member] = base + (member == remainderReceiver ? remainder : 0);
+      }
+    }
+
+    for (PairwiseSummary& summary : summaries) {
+      int a = summary.memberA;
+      int b = summary.memberB;
+      if (shares[a] <= 0 || shares[b] <= 0) {
+        continue;
+      }
+      summary.sharedExpenseCount++;
+      if (expense.payerIndex == a) {
+        summary.aPaidCents += totalCents;
+        summary.bOwesA += shares[b];
+      } else if (expense.payerIndex == b) {
+        summary.bPaidCents += totalCents;
+        summary.aOwesB += shares[a];
+      }
+    }
+  }
+
+  return summaries;
+}
+
 }  // namespace travel

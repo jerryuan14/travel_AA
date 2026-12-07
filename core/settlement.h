@@ -15,6 +15,16 @@ struct TransferSuggestion {
   long long amountCents = 0;
 };
 
+struct PairwiseSummary {
+  int memberA = -1;
+  int memberB = -1;
+  long long aPaidCents = 0;
+  long long bPaidCents = 0;
+  long long aOwesB = 0;
+  long long bOwesA = 0;
+  int sharedExpenseCount = 0;
+};
+
 struct ExpenseInput {
   int categoryIndex = -1;
   int timelineIndex = -1;
@@ -49,5 +59,8 @@ SettlementResult analyze(const std::vector<ExpenseInput>& expenses,
 long long expenseTotalCents(long long amountCents, int amountMode, int participantCount);
 
 long long expensePerPersonCents(long long amountCents, int amountMode, int participantCount);
+
+std::vector<PairwiseSummary> analyzePairwise(const std::vector<ExpenseInput>& expenses,
+                                             int memberCount);
 
 }  // namespace travel

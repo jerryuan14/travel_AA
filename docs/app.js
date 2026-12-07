@@ -3,11 +3,12 @@
 const STORAGE_KEY = "travel_aa_state_v1";
 
 const CATEGORIES = [
-  { id: "play", name: "游玩", color: "#0f766e", presets: ["景点", "游乐园", "演唱会"], subPresets: ["门票", "观光车", "纪念品"] },
-  { id: "transport", name: "交通", color: "#2563eb", presets: ["高铁", "飞机", "打车"], subPresets: [] },
-  { id: "food", name: "餐饮", color: "#d97706", presets: ["早餐", "午餐", "晚餐"], subPresets: [] },
-  { id: "shopping", name: "购物", color: "#db2777", presets: ["纪念品", "特产", "日用品"], subPresets: [] },
-  { id: "hotel", name: "住宿", color: "#7c3aed", presets: ["酒店", "民宿", "青旅"], subPresets: [] }
+  { id: "play", name: "游玩", color: "#0f766e", icon: "mountain", presets: ["景点", "乐园", "演唱会", "展会", "KTV", "电影", "桌游", "电玩", "手工", "团建", "运动"], subPresets: ["门票", "观光车", "索道", "景区项目", "旅拍", "演出", "导览", "装备租赁", "停车"] },
+  { id: "transport", name: "交通", color: "#2563eb", icon: "car", presets: ["高铁", "飞机", "打车", "地铁", "公交", "自驾", "骑行", "轮渡"], subPresets: [] },
+  { id: "food", name: "餐饮", color: "#d97706", icon: "food", presets: ["早餐", "午餐", "晚餐", "饮料", "奶茶", "咖啡", "小吃", "夜宵", "下午茶"], subPresets: [] },
+  { id: "shopping", name: "购物", color: "#db2777", icon: "bag", presets: ["纪念品", "特产", "日用品", "服饰", "美妆"], subPresets: [] },
+  { id: "hotel", name: "住宿", color: "#7c3aed", icon: "bed", presets: ["酒店", "民宿", "青旅", "露营"], subPresets: [] },
+  { id: "other", name: "其他", color: "#64748b", icon: "grid", presets: [], subPresets: [] }
 ];
 
 const MEMBER_COLORS = ["#0f766e", "#2563eb", "#d97706", "#db2777", "#7c3aed", "#0891b2"];
@@ -21,7 +22,15 @@ const ICONS = {
   wallet: '<path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
-  chevron: '<path d="m6 9 6 6 6-6"/>'
+  chevron: '<path d="m6 9 6 6 6-6"/>',
+  mountain: '<path d="m8 3 4 8 5-5 5 15H2L8 3z"/>',
+  car: '<path d="M5 11 6.5 6.5A2 2 0 0 1 8.4 5h7.2a2 2 0 0 1 1.9 1.5L19 11"/><path d="M4 11h16a1 1 0 0 1 1 1v4h-2v2H5v-2H3v-4a1 1 0 0 1 1-1z"/><path d="M7 15h.01M17 15h.01"/>',
+  food: '<path d="M7 3v7a2 2 0 0 0 2 2v9M9 12V3M4 3v7"/>',
+  bag: '<path d="M6 7h12l1 14H5L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/>',
+  bed: '<path d="M3 7v11M3 13h18v5M7 11V7h10v4M7 11h10"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+  image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-4-4-8 8"/>',
+  grip: '<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>'
 };
 
 const state = {
@@ -29,7 +38,13 @@ const state = {
   activeTripId: null,
   view: "list",
   activeDay: 0,
-  draft: null
+  draft: null,
+  statusItemId: null,
+  timePicker: null,
+  transferDraft: null,
+  itemInsertContext: null,
+  dragging: null,
+  dragMoved: false
 };
 
 let core = null;
@@ -100,6 +115,13 @@ function formatDate(dateStr) {
   return `${date.getMonth() + 1}月${date.getDate()}日`;
 }
 
+function localDateStr(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 function formatDay(dateStr, index) {
   return `DAY ${index + 1} · ${formatDate(dateStr)}`;
 }
@@ -109,7 +131,7 @@ function dayDates(trip) {
   const end = new Date(`${trip.endDate}T00:00:00`);
   const dates = [];
   for (let current = new Date(start); current <= end; current.setDate(current.getDate() + 1)) {
-    dates.push(current.toISOString().slice(0, 10));
+    dates.push(localDateStr(current));
   }
   return dates;
 }
@@ -117,6 +139,12 @@ function dayDates(trip) {
 function fmtYuan(cents) {
   const value = typeof cents === "bigint" ? Number(cents) : Number(cents || 0);
   return (Math.round(value) / 100).toFixed(2);
+}
+
+function formatTransferTime(timestamp) {
+  const date = new Date(timestamp);
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 function parseYuan(text) {
@@ -160,6 +188,80 @@ function toast(message) {
   toast._timer = window.setTimeout(() => $toast.classList.remove("show"), 1800);
 }
 
+const IMAGE_DB_NAME = "travel_aa_images";
+const IMAGE_STORE = "images";
+let imageDbPromise = null;
+
+function openImageDb() {
+  if (imageDbPromise) {
+    return imageDbPromise;
+  }
+  imageDbPromise = new Promise((resolve, reject) => {
+    const request = indexedDB.open(IMAGE_DB_NAME, 1);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(IMAGE_STORE)) {
+        db.createObjectStore(IMAGE_STORE);
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  return imageDbPromise;
+}
+
+async function saveImageBlob(blob) {
+  const db = await openImageDb();
+  const id = uid();
+  await new Promise((resolve, reject) => {
+    const transaction = db.transaction(IMAGE_STORE, "readwrite");
+    transaction.objectStore(IMAGE_STORE).put(blob, id);
+    transaction.oncomplete = resolve;
+    transaction.onerror = () => reject(transaction.error);
+  });
+  return id;
+}
+
+async function loadImageBlob(id) {
+  if (!id) {
+    return null;
+  }
+  const db = await openImageDb();
+  return new Promise((resolve, reject) => {
+    const request = db.transaction(IMAGE_STORE, "readonly").objectStore(IMAGE_STORE).get(id);
+    request.onsuccess = () => resolve(request.result || null);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function deleteImageBlob(id) {
+  if (!id) {
+    return;
+  }
+  const db = await openImageDb();
+  await new Promise((resolve, reject) => {
+    const transaction = db.transaction(IMAGE_STORE, "readwrite");
+    transaction.objectStore(IMAGE_STORE).delete(id);
+    transaction.oncomplete = resolve;
+    transaction.onerror = () => reject(transaction.error);
+  });
+}
+
+async function processImageFile(file) {
+  const bitmap = await createImageBitmap(file);
+  const maxEdge = 1600;
+  const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
+  const width = Math.max(1, Math.round(bitmap.width * scale));
+  const height = Math.max(1, Math.round(bitmap.height * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  context.drawImage(bitmap, 0, 0, width, height);
+  bitmap.close();
+  return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.75));
+}
+
 function newExpense(trip, category) {
   return {
     id: uid(),
@@ -168,7 +270,8 @@ function newExpense(trip, category) {
     amountMode: "total",
     participantIds: trip.members.map((member) => member.id),
     payerId: trip.currentMemberId || trip.members[0]?.id || null,
-    status: "unpaid"
+    status: "unpaid",
+    details: []
   };
 }
 
@@ -180,10 +283,16 @@ function newItem(trip, dayIndex) {
     categoryId: category.id,
     title: "",
     note: "",
-    startTime: "09:00",
+    noteImageIds: [],
+    startTime: "",
     endTime: "",
+    anchorBeforeId: null,
     expenses: [newExpense(trip, category)]
   };
+}
+
+function newDetail() {
+  return { id: uid(), text: "", imageIds: [] };
 }
 
 function render() {
@@ -206,9 +315,32 @@ function render() {
     renderSettlement();
   } else if (state.view === "members") {
     renderMembers();
+  } else if (state.view === "status") {
+    renderStatusSheet();
+  } else if (state.view === "time") {
+    renderTimePicker();
+  } else if (state.view === "transfer") {
+    renderTransferSheet();
   } else if (state.view === "tripForm") {
     renderTripForm();
   }
+  hydrateImages();
+}
+
+function hydrateImages() {
+  document.querySelectorAll("img[data-image-id]").forEach((image) => {
+    const id = image.dataset.imageId;
+    if (id) {
+      loadImageBlob(id).then((blob) => {
+        if (blob && image.isConnected) {
+          if (image.src && image.src.startsWith("blob:")) {
+            URL.revokeObjectURL(image.src);
+          }
+          image.src = URL.createObjectURL(blob);
+        }
+      });
+    }
+  });
 }
 
 function renderTripList() {
@@ -236,6 +368,60 @@ function renderTripList() {
         <button class="btn primary block" data-action="new-trip">${icon("plus", 18)} 新建旅行</button>
       </main>
     </div>`;
+}
+
+function categoryIcon(categoryId, size = 18) {
+  const category = categoryById(categoryId);
+  return `<span class="category-icon" style="color:${category.color}">${icon(category.icon || "grid", size)}</span>`;
+}
+
+function itemHasTime(item) {
+  return Boolean(item.startTime || item.endTime);
+}
+
+function floorMinutesTo5(time) {
+  if (!time) {
+    return "";
+  }
+  const [hour, minute] = time.split(":").map(Number);
+  const floored = Math.floor(minute / 5) * 5;
+  return `${String(hour).padStart(2, "0")}:${String(floored).padStart(2, "0")}`;
+}
+
+function ceilMinutesTo5(time) {
+  if (!time) {
+    return "";
+  }
+  const [hour, minute] = time.split(":").map(Number);
+  const ceiled = Math.ceil(minute / 5) * 5;
+  if (ceiled >= 60) {
+    return `${String((hour + 1) % 24).padStart(2, "0")}:00`;
+  }
+  return `${String(hour).padStart(2, "0")}:${String(ceiled).padStart(2, "0")}`;
+}
+
+function orderItemsForDay(trip, dayIndex) {
+  const dayItems = trip.items.filter((item) => item.dayIndex === dayIndex);
+  const timed = dayItems
+    .filter(itemHasTime)
+    .slice()
+    .sort((a, b) => (a.startTime || "99:99").localeCompare(b.startTime || "99:99"));
+  const untimed = dayItems.filter((item) => !itemHasTime(item));
+  const ordered = timed.slice();
+
+  for (const item of untimed) {
+    if (item.anchorBeforeId) {
+      const anchorIndex = ordered.findIndex((entry) => entry.id === item.anchorBeforeId);
+      if (anchorIndex >= 0) {
+        ordered.splice(anchorIndex, 0, item);
+      } else {
+        ordered.push(item);
+      }
+    } else {
+      ordered.push(item);
+    }
+  }
+  return ordered;
 }
 
 function renderTripForm() {
@@ -274,22 +460,19 @@ function renderTrip() {
   const trip = currentTrip();
   const dates = dayDates(trip);
   state.activeDay = Math.min(Math.max(0, state.activeDay), Math.max(0, dates.length - 1));
-  const activeDate = dates[state.activeDay];
-  const items = trip.items
-    .filter((item) => item.dayIndex === state.activeDay)
-    .slice()
-    .sort((a, b) => (a.startTime || "99:99").localeCompare(b.startTime || "99:99"));
+  const items = orderItemsForDay(trip, state.activeDay);
 
   const dayTabs = dates
     .map((date, index) => `<button class="day-tab ${index === state.activeDay ? "active" : ""}" data-action="set-day" data-day="${index}">${escapeHtml(formatDay(date, index))}</button>`)
     .join("");
 
-  const timeline = items
-    .map((item, index) => {
-      const gap = index === 0 ? `<div class="timeline-gap"><button class="timeline-add" data-action="insert-item" data-day="${state.activeDay}" data-before="${item.id}" aria-label="在前面添加">${icon("plus", 12)}</button></div>` : "";
-      return `${gap}${renderItemCard(trip, item)}`;
-    })
-    .join("");
+  const timeline = [];
+  for (let index = 0; index < items.length; index++) {
+    const beforeId = items[index].id;
+    timeline.push(`<div class="timeline-gap"><button class="timeline-add" data-action="insert-item" data-day="${state.activeDay}" data-before="${beforeId}" data-after="${index > 0 ? items[index - 1].id : ""}" aria-label="在此处添加行程">${icon("plus", 12)}</button></div>`);
+    timeline.push(renderItemCard(trip, items[index]));
+  }
+  timeline.push(`<div class="timeline-gap"><button class="timeline-add" data-action="add-item" data-day="${state.activeDay}" data-after="${items.length ? items[items.length - 1].id : ""}" data-before="" aria-label="添加行程">${icon("plus", 12)}</button></div>`);
 
   $app.innerHTML = `
     <div class="app-shell">
@@ -310,9 +493,8 @@ function renderTrip() {
         </section>
         <div class="day-tabs">${dayTabs}</div>
         <section class="timeline">
-          ${timeline}
-          <div class="timeline-gap"><button class="timeline-add" data-action="add-item" data-day="${state.activeDay}" aria-label="添加行程">${icon("plus", 12)}</button></div>
-          <button class="btn block" data-action="add-item" data-day="${state.activeDay}">${icon("plus", 17)} 添加行程</button>
+          ${timeline.join("")}
+          <button class="btn block" data-action="add-item" data-day="${state.activeDay}" data-after="" data-before="">${icon("plus", 17)} 添加行程</button>
         </section>
       </main>
     </div>`;
@@ -321,7 +503,6 @@ function renderTrip() {
 function renderItemCard(trip, item) {
   const category = categoryById(item.categoryId);
   const paidState = itemPaidState(item);
-  const total = itemTotal(item);
   const statusBadge = paidState === "paid"
     ? `<span class="badge">已支付</span>`
     : paidState === "partial"
@@ -353,17 +534,21 @@ function renderItemCard(trip, item) {
     .join("");
 
   return `
-    <article class="item-card" data-action="edit-item" data-item-id="${item.id}">
+    <article class="item-card ${itemHasTime(item) ? "" : "draggable-item"}" data-action="edit-item" data-item-id="${item.id}">
       <div class="item-head">
         <div class="item-time">${escapeHtml(item.startTime || "")}${item.endTime ? ` - ${escapeHtml(item.endTime)}` : ""}</div>
         <div class="item-main">
-          <div style="display:flex;align-items:center;gap:8px;justify-content:space-between">
-            <span class="item-title">${escapeHtml(item.title || "未命名行程")}</span>
-            ${statusBadge}
+          <div class="item-title-row">
+            <div class="item-title-left">
+              ${categoryIcon(item.categoryId, 17)}
+              <span class="item-title">${escapeHtml(item.title || "未命名行程")}</span>
+            </div>
+            <span class="status-badge" data-action="open-status" data-item-id="${item.id}">${statusBadge}</span>
           </div>
           ${item.note ? `<div class="item-note">${escapeHtml(item.note)}</div>` : ""}
-          <div style="margin-top:8px"><span class="badge" style="background:${category.color};color:#fff">${escapeHtml(category.name)}</span></div>
+          ${item.noteImageIds?.length ? `<div class="thumb-row">${item.noteImageIds.map((imageId) => `<img class="thumb" data-image-id="${imageId}" alt="备注图片" />`).join("")}</div>` : ""}
         </div>
+        ${itemHasTime(item) ? "" : `<button class="drag-handle" data-action="drag-item" data-item-id="${item.id}" aria-label="拖动排序">${icon("grip", 18)}</button>`}
       </div>
       ${lines}
     </article>`;
@@ -387,6 +572,9 @@ function renderItemForm() {
     .map((expense, index) => renderExpenseEditor(trip, draft, expense, index, isPlay))
     .join("");
 
+  const noteImages = (draft.noteImageIds || []).map((imageId) => `
+    <div class="image-thumb"><img data-image-id="${imageId}" alt="备注图片" /><button class="icon-btn remove-image" data-action="remove-note-image" data-image-id="${imageId}" aria-label="删除图片">${icon("x", 16)}</button></div>`).join("");
+
   $app.innerHTML = `
     <div class="app-shell">
       <div class="topbar">
@@ -402,7 +590,7 @@ function renderItemForm() {
         <div class="form-block">
           <label class="form-label" for="item-title">名称</label>
           <input class="input" id="item-title" maxlength="30" value="${escapeHtml(draft.title)}" placeholder="输入行程名称" />
-          <div class="chip-row" style="margin-top:8px">${presetChips}</div>
+          <div class="chip-row preset-row" id="preset-row" style="margin-top:8px">${presetChips}</div>
         </div>
         <div class="form-block row">
           <div class="grow">
@@ -411,23 +599,20 @@ function renderItemForm() {
           </div>
         </div>
         <div class="form-block row">
-          <div class="grow">
-            <label class="form-label" for="item-start">开始时间</label>
-            <input class="input" id="item-start" type="time" value="${escapeHtml(draft.startTime || "")}" />
-          </div>
-          <div class="grow">
-            <label class="form-label" for="item-end">结束时间</label>
-            <input class="input" id="item-end" type="time" value="${escapeHtml(draft.endTime || "")}" />
-          </div>
-        </div>
-        <div class="form-block">
-          <label class="form-label" for="item-note">备注</label>
-          <textarea class="textarea" id="item-note" maxlength="200" placeholder="预订信息、地址、提醒等">${escapeHtml(draft.note)}</textarea>
+          <div class="grow"><label class="form-label">开始时间</label><button class="input time-button" data-action="open-time-picker" data-mode="start">${draft.startTime ? escapeHtml(draft.startTime) : "未设置"}</button></div>
+          <div class="grow"><label class="form-label">结束时间</label><button class="input time-button" data-action="open-time-picker" data-mode="end">${draft.endTime ? escapeHtml(draft.endTime) : "未设置"}</button></div>
         </div>
         <div class="form-block">
           <label class="form-label">费用</label>
           ${expenseEditors}
           ${isPlay ? `<button class="btn block" data-action="add-expense">${icon("plus", 17)} 新增项目</button>` : ""}
+        </div>
+        <div class="form-block">
+          <label class="form-label" for="item-note">备注</label>
+          <textarea class="textarea" id="item-note" maxlength="200" placeholder="预订信息、地址、提醒等">${escapeHtml(draft.note)}</textarea>
+          <div class="thumb-row" style="margin-top:8px">${noteImages}</div>
+          <button class="btn block" data-action="add-note-image">${icon("image", 17)} 添加图片</button>
+          <input id="note-image-input" type="file" accept="image/*" hidden />
         </div>
         <button class="btn primary block" data-action="save-item">完成</button>
         ${trip.items.some((item) => item.id === draft.id) ? `<button class="btn danger block" style="margin-top:10px" data-action="delete-item">${icon("trash", 17)} 删除这条行程</button>` : ""}
@@ -446,6 +631,16 @@ function renderExpenseEditor(trip, draft, expense, index, isPlay) {
     })
     .join("");
   const payerOptions = trip.members.map((member) => `<option value="${member.id}" ${expense.payerId === member.id ? "selected" : ""}>${escapeHtml(memberName(trip, member.id))}</option>`).join("");
+  const details = (expense.details || []).map((detail) => `
+    <div class="detail-row" data-detail-row="${detail.id}">
+      <input class="input" data-field="detail-text" data-expense="${index}" data-detail="${detail.id}" value="${escapeHtml(detail.text)}" placeholder="文字明细" />
+      <div class="thumb-row">${(detail.imageIds || []).map((imageId) => `<div class="image-thumb"><img data-image-id="${imageId}" alt="明细图片" /><button class="icon-btn remove-image" data-action="remove-detail-image" data-expense="${index}" data-detail="${detail.id}" data-image-id="${imageId}" aria-label="删除图片">${icon("x", 16)}</button></div>`).join("")}</div>
+      <div class="row">
+        <button class="btn ghost" data-action="add-detail-image" data-expense="${index}" data-detail="${detail.id}">${icon("image", 16)} 添加图片</button>
+        <button class="icon-btn" data-action="remove-detail" data-expense="${index}" data-detail="${detail.id}" aria-label="删除明细">${icon("trash", 17)}</button>
+        <input type="file" accept="image/*" hidden data-file-target="detail" data-expense="${index}" data-detail="${detail.id}" />
+      </div>
+    </div>`).join("");
 
   return `
     <section class="expense-editor" data-expense-editor="${index}">
@@ -471,6 +666,8 @@ function renderExpenseEditor(trip, draft, expense, index, isPlay) {
           <button class="${expense.status === "unpaid" ? "active" : ""}" data-action="set-status" data-expense="${index}" data-status="unpaid">未支付</button>
         </div>
       </div>
+      <div class="detail-list">${details}</div>
+      <button class="btn block" data-action="add-detail" data-expense="${index}">${icon("plus", 16)} 添加明细</button>
     </section>`;
 }
 
@@ -534,6 +731,20 @@ function renderSettlement() {
       amountCents: Number(transfer.amountCents)
     });
   }
+  const pairwise = [];
+  const pairwiseResult = core.analyzePairwise(expenseVector, memberCount);
+  for (let i = 0; i < pairwiseResult.size(); i++) {
+    const entry = pairwiseResult.get(i);
+    pairwise.push({
+      memberA: entry.memberA,
+      memberB: entry.memberB,
+      aPaidCents: Number(entry.aPaidCents),
+      bPaidCents: Number(entry.bPaidCents),
+      aOwesB: Number(entry.aOwesB),
+      bOwesA: Number(entry.bOwesA),
+      sharedExpenseCount: entry.sharedExpenseCount
+    });
+  }
 
   if (Number(result.paidTotalCents) <= 0) {
     $app.innerHTML = `
@@ -553,17 +764,34 @@ function renderSettlement() {
         : remaining < 0
           ? `<span class="negative">待付 ${fmtYuan(-remaining)}</span>`
           : `<span class="positive">已结清</span>`;
+      const detailRows = pairwise
+        .filter((entry) => entry.memberA === index || entry.memberB === index)
+        .map((entry) => {
+          const otherIndex = entry.memberA === index ? entry.memberB : entry.memberA;
+          const other = trip.members[otherIndex];
+          const owesOther = entry.memberA === index ? entry.aOwesB : entry.bOwesA;
+          const otherOwesMe = entry.memberA === index ? entry.bOwesA : entry.aOwesB;
+          const paidByMe = entry.memberA === index ? entry.aPaidCents : entry.bPaidCents;
+          const paidByOther = entry.memberA === index ? entry.bPaidCents : entry.aPaidCents;
+          return `
+            <div class="pairwise-row">
+              <div class="pairwise-head"><strong>与 ${escapeHtml(memberName(trip, other.id))}</strong><span class="muted">${entry.sharedExpenseCount}笔共同账单</span></div>
+              <div class="muted">我应付对方 ${fmtYuan(owesOther)} · 对方应付我 ${fmtYuan(otherOwesMe)}</div>
+              <div class="muted">我付 ${fmtYuan(paidByMe)} · 对方付 ${fmtYuan(paidByOther)}</div>
+            </div>`;
+        })
+        .join("");
       return `
-        <div class="table-row">
-          <div><strong>${escapeHtml(memberName(trip, member.id))}</strong></div>
-          <div>${fmtYuan(paidCents[index])}</div>
-          <div>${fmtYuan(shouldPayCents[index])}</div>
-        </div>
-        <div class="table-row" style="padding-top:2px">
-          <div class="muted">剩余待结</div>
-          <div></div>
-          <div>${remainingText}</div>
-        </div>`;
+        <details class="settle-member">
+          <summary>
+            <div class="table-row">
+              <div><strong>${escapeHtml(memberName(trip, member.id))}</strong></div>
+              <div>${fmtYuan(paidCents[index])}</div>
+              <div>${remainingText}</div>
+            </div>
+          </summary>
+          <div class="pairwise-list">${detailRows || `<div class="muted">暂无共同账单</div>`}</div>
+        </details>`;
     })
     .join("");
 
@@ -586,14 +814,14 @@ function renderSettlement() {
     <div class="table-row">
       <div><strong>${escapeHtml(memberName(trip, trip.members[transfer.fromIndex]?.id))}</strong> 转给 <strong>${escapeHtml(memberName(trip, trip.members[transfer.toIndex]?.id))}</strong></div>
       <div>${fmtYuan(transfer.amountCents)}</div>
-      <div><button class="btn" data-action="mark-transfer" data-from="${transfer.fromIndex}" data-to="${transfer.toIndex}" data-amount="${transfer.amountCents}">标记已转</button></div>
+      <div class="row"><button class="btn" data-action="edit-transfer" data-from="${transfer.fromIndex}" data-to="${transfer.toIndex}" data-amount="${transfer.amountCents}">转款</button></div>
     </div>`).join("");
 
   const completedRows = trip.completedTransfers.map((transfer, index) => `
     <div class="table-row">
-      <div>${escapeHtml(memberName(trip, transfer.fromId))} 转给 ${escapeHtml(memberName(trip, transfer.toId))}</div>
+      <div>${escapeHtml(memberName(trip, transfer.fromId))} 转给 ${escapeHtml(memberName(trip, transfer.toId))}<div class="muted">${escapeHtml(formatTransferTime(transfer.completedAt))}</div></div>
       <div>${fmtYuan(Number(transfer.amountCents))}</div>
-      <div><button class="btn ghost" data-action="undo-transfer" data-index="${index}">撤销</button></div>
+      <div class="row"><button class="btn ghost" data-action="undo-transfer" data-index="${index}">撤销</button><button class="btn ghost" data-action="edit-completed-transfer" data-index="${index}">编辑</button></div>
     </div>`).join("");
 
   $app.innerHTML = `
@@ -606,10 +834,11 @@ function renderSettlement() {
         </div>
         <div class="form-block">
           <label class="form-label">剩余待结</label>
-          <div class="table-row head"><div>成员</div><div>原始差额</div><div>已付</div></div>
+          <div class="table-row head"><div>成员</div><div>已付</div><div>剩余待结</div></div>
           ${rows}
           ${settled ? `<div class="empty">已结清，没有待转账项目</div>` : ""}
         </div>
+        <button class="btn block" data-action="new-transfer">${icon("plus", 17)} 添加转账</button>
         <div class="form-block">
           <label class="form-label">待转账</label>
           ${pendingRows || `<div class="empty">没有待转账项目</div>`}
@@ -621,11 +850,117 @@ function renderSettlement() {
           </div>` : ""}
         <details>
           <summary>原始差额</summary>
-          <div class="table-row head"><div>成员</div><div>已付</div><div>应付</div></div>
+          <div class="table-row head"><div>成员</div><div>原始差额</div><div>已付</div></div>
           ${originalRows}
         </details>
       </main>
     </div>`;
+}
+
+function renderStatusSheet() {
+  const trip = currentTrip();
+  const item = trip?.items.find((entry) => entry.id === state.statusItemId);
+  if (!trip || !item) {
+    state.view = "trip";
+    render();
+    return;
+  }
+
+  const category = categoryById(item.categoryId);
+  const rows = item.expenses.map((expense, index) => {
+    const totalCents = expenseTotal(expense);
+    const perPerson = expensePerPerson(expense);
+    const name = category.id === "play" && expense.subName ? expense.subName : category.name;
+    const amountText = totalCents > 0
+      ? `${fmtYuan(totalCents)}元${expense.amountMode === "perPerson" ? "（人均）" : "（总价）"}`
+      : expense.status === "paid" ? "免费" : "待定";
+    return `
+      <div class="status-expense-row">
+        <div class="grow">
+          <strong>${escapeHtml(name)}</strong>
+          <div class="muted">${escapeHtml(amountText)} · ${escapeHtml(memberName(trip, expense.payerId))}支付 · ${expense.participantIds.length}人分摊</div>
+        </div>
+        <div class="segmented">
+          <button class="${expense.status === "paid" ? "active" : ""}" data-action="toggle-status-sheet" data-expense="${index}" data-status="paid">已支付</button>
+          <button class="${expense.status === "unpaid" ? "active" : ""}" data-action="toggle-status-sheet" data-expense="${index}" data-status="unpaid">未支付</button>
+        </div>
+      </div>`;
+  }).join("");
+
+  $app.innerHTML = `
+    <div class="app-shell">
+      <div class="topbar"><button class="icon-btn" data-action="back-trip" aria-label="返回">${icon("back", 22)}</button><h1>支付状态</h1></div>
+      <main class="page">
+        <div class="form-block"><h2 class="sheet-title">${escapeHtml(item.title || "未命名行程")}</h2></div>
+        <div class="form-block">${rows}</div>
+        <button class="btn primary block" data-action="back-trip">完成</button>
+      </main>
+    </div>`;
+}
+
+function renderTimePicker() {
+  const picker = state.timePicker || { mode: "start", value: "08:00", manual: "" };
+  const [hour, minute] = (picker.value || "08:00").split(":").map(Number);
+  const hourOptions = Array.from({ length: 24 }, (_, value) => `
+    <button class="time-option ${value === hour ? "active" : ""}" data-action="set-time-hour" data-value="${value}">${String(value).padStart(2, "0")}</button>`).join("");
+  const minuteOptions = Array.from({ length: 12 }, (_, index) => {
+    const value = index * 5;
+    return `<button class="time-option ${value === minute ? "active" : ""}" data-action="set-time-minute" data-value="${value}">${String(value).padStart(2, "0")}</button>`;
+  }).join("");
+
+  $app.innerHTML = `
+    <div class="app-shell">
+      <div class="topbar"><button class="icon-btn" data-action="cancel-time" aria-label="返回">${icon("back", 22)}</button><h1>${picker.mode === "start" ? "开始时间" : "结束时间"}</h1></div>
+      <main class="page">
+        <div class="time-picker">
+          <div class="time-column"><div class="muted">时</div>${hourOptions}</div>
+          <div class="time-column"><div class="muted">分</div>${minuteOptions}</div>
+        </div>
+        <div class="form-block row">
+          <input class="input grow" id="time-manual" value="${escapeHtml(picker.manual || "")}" placeholder="手动输入，例如 08:03" />
+          <button class="btn ghost" data-action="clear-time">清除</button>
+        </div>
+        <button class="btn primary block" data-action="confirm-time">完成</button>
+      </main>
+    </div>`;
+  requestAnimationFrame(() => {
+    document.querySelector(".time-option.active")?.scrollIntoView({ block: "center" });
+  });
+}
+
+function renderTransferSheet() {
+  const trip = currentTrip();
+  const draft = state.transferDraft || {
+    fromId: trip.members[0]?.id || "",
+    toId: trip.members[1]?.id || trip.members[0]?.id || "",
+    amount: "",
+    completedAt: Date.now()
+  };
+  const memberOptions = trip.members.map((member) => `<option value="${member.id}" ${member.id === draft.fromId ? "selected" : ""}>${escapeHtml(memberName(trip, member.id))}</option>`).join("");
+  const toOptions = trip.members.map((member) => `<option value="${member.id}" ${member.id === draft.toId ? "selected" : ""}>${escapeHtml(memberName(trip, member.id))}</option>`).join("");
+  const localTime = toDatetimeLocal(draft.completedAt || Date.now());
+
+  $app.innerHTML = `
+    <div class="app-shell">
+      <div class="topbar"><button class="icon-btn" data-action="cancel-transfer" aria-label="返回">${icon("back", 22)}</button><h1>转账</h1></div>
+      <main class="page">
+        <div class="form-block"><label class="form-label">付款方</label><select class="select" data-field="transfer-from">${memberOptions}</select></div>
+        <div class="form-block"><label class="form-label">收款方</label><select class="select" data-field="transfer-to">${toOptions}</select></div>
+        <div class="form-block"><label class="form-label">金额</label><input class="input" id="transfer-amount" inputmode="decimal" value="${draft.amount}" placeholder="0.00" /></div>
+        <div class="form-block"><label class="form-label">转账时间</label><input class="input" id="transfer-time" type="datetime-local" value="${localTime}" /></div>
+        <button class="btn primary block" data-action="save-transfer">保存转账</button>
+      </main>
+    </div>`;
+}
+
+function toDatetimeLocal(timestamp) {
+  const date = new Date(timestamp);
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function fromDatetimeLocal(value) {
+  return value ? new Date(value).getTime() : Date.now();
 }
 
 function renderMembers() {
@@ -676,7 +1011,41 @@ function buildExpenseInputs(trip) {
   return [];
 }
 
-function openItemForm(itemId, dayIndex) {
+function analyzeTripForSettlement(trip) {
+  const expenseVector = new core.ExpenseInputVector();
+  for (const item of trip.items) {
+    const categoryIndex = CATEGORIES.findIndex((category) => category.id === item.categoryId);
+    for (const expense of item.expenses) {
+      const participantVector = new core.IntVector();
+      for (const id of expense.participantIds) {
+        const index = trip.members.findIndex((member) => member.id === id);
+        if (index >= 0) {
+          participantVector.push_back(index);
+        }
+      }
+      expenseVector.push_back({
+        categoryIndex,
+        timelineIndex: item.dayIndex,
+        payerIndex: trip.members.findIndex((member) => member.id === expense.payerId),
+        amountCents: expense.amountCents || 0,
+        amountMode: expense.amountMode === "perPerson" ? 1 : 0,
+        participantIndices: participantVector,
+        paid: expense.status === "paid"
+      });
+    }
+  }
+  const transferVector = new core.CompletedTransferInputVector();
+  for (const transfer of trip.completedTransfers) {
+    transferVector.push_back({
+      fromIndex: trip.members.findIndex((member) => member.id === transfer.fromId),
+      toIndex: trip.members.findIndex((member) => member.id === transfer.toId),
+      amountCents: transfer.amountCents
+    });
+  }
+  return core.analyze(expenseVector, transferVector, trip.members.length);
+}
+
+function openItemForm(itemId, dayIndex, context = {}) {
   const trip = currentTrip();
   if (!trip) {
     return;
@@ -687,7 +1056,9 @@ function openItemForm(itemId, dayIndex) {
     draft = source ? JSON.parse(JSON.stringify(source)) : newItem(trip, dayIndex);
   } else {
     draft = newItem(trip, dayIndex);
+    draft.anchorBeforeId = context.beforeId || null;
   }
+  state.itemInsertContext = context;
   state.draft = draft;
   state.view = "item";
   render();
@@ -698,6 +1069,30 @@ function saveDraftItem() {
   const draft = state.draft;
   if (!trip || !draft) {
     return;
+  }
+  draft.title = document.getElementById("item-title")?.value.trim() || draft.title;
+  draft.dayIndex = Number(document.getElementById("item-day")?.value ?? draft.dayIndex);
+  draft.note = document.getElementById("item-note")?.value || "";
+  for (let index = 0; index < draft.expenses.length; index++) {
+    const expense = draft.expenses[index];
+    const amountInput = document.querySelector(`[data-field="amount"][data-expense="${index}"]`);
+    const subNameInput = document.querySelector(`[data-field="subName"][data-expense="${index}"]`);
+    const payerSelect = document.querySelector(`[data-field="payerId"][data-expense="${index}"]`);
+    if (amountInput) {
+      expense.amountCents = parseYuan(amountInput.value);
+    }
+    if (subNameInput) {
+      expense.subName = subNameInput.value;
+    }
+    if (payerSelect) {
+      expense.payerId = payerSelect.value || null;
+    }
+    for (const detail of expense.details || []) {
+      const detailInput = document.querySelector(`[data-field="detail-text"][data-expense="${index}"][data-detail="${detail.id}"]`);
+      if (detailInput) {
+        detail.text = detailInput.value;
+      }
+    }
   }
   if (!draft.title.trim()) {
     toast("请填写行程名称");
@@ -721,7 +1116,9 @@ function saveDraftItem() {
     if (!expense.subName) {
       expense.subName = category.id === "play" ? "" : category.name;
     }
+    expense.details = expense.details || [];
   }
+  draft.noteImageIds = draft.noteImageIds || [];
 
   const index = trip.items.findIndex((item) => item.id === draft.id);
   if (index >= 0) {
@@ -762,16 +1159,110 @@ function removeExpense(index) {
   render();
 }
 
-function markTransfer(fromIndex, toIndex, amount) {
-  const trip = currentTrip();
-  const fromId = trip.members[fromIndex]?.id;
-  const toId = trip.members[toIndex]?.id;
-  if (!fromId || !toId) {
+function openTimePicker(mode) {
+  const draft = state.draft;
+  let initial = "08:00";
+  if (state.itemInsertContext) {
+    const trip = currentTrip();
+    const afterId = state.itemInsertContext.afterId;
+    const beforeId = state.itemInsertContext.beforeId;
+    if (mode === "start" && afterId) {
+      const after = trip.items.find((item) => item.id === afterId);
+      initial = floorMinutesTo5(after.endTime || after.startTime) || "08:00";
+    } else if (mode === "end" && beforeId) {
+      const before = trip.items.find((item) => item.id === beforeId);
+      initial = ceilMinutesTo5(before.startTime || before.endTime) || "08:00";
+    }
+  } else if (mode === "start" && draft.startTime) {
+    initial = draft.startTime;
+  } else if (mode === "end" && draft.endTime) {
+    initial = draft.endTime;
+  }
+  state.timePicker = { mode, value: initial, manual: "" };
+  state.view = "time";
+  render();
+}
+
+function updateTimePickerActive() {
+  const picker = state.timePicker;
+  if (!picker || !picker.value) {
     return;
   }
-  trip.completedTransfers.push({ id: uid(), fromId, toId, amountCents: amount, completedAt: Date.now() });
+  const [hour, minute] = picker.value.split(":").map(Number);
+  document.querySelectorAll(".time-option").forEach((button) => {
+    const value = Number(button.dataset.value);
+    const isHour = button.dataset.action === "set-time-hour";
+    button.classList.toggle("active", isHour ? value === hour : value === minute);
+  });
+}
+
+function confirmTimePicker() {
+  const picker = state.timePicker;
+  const manual = document.getElementById("time-manual")?.value || "";
+  const value = manual || picker.value || "";
+  if (picker.mode === "start") {
+    state.draft.startTime = value;
+  } else {
+    state.draft.endTime = value;
+  }
+  state.timePicker = null;
+  state.view = "item";
+  render();
+}
+
+function saveTransfer() {
+  const trip = currentTrip();
+  const draft = state.transferDraft;
+  if (!trip || !draft) {
+    return;
+  }
+  const fromId = draft.fromId;
+  const toId = draft.toId;
+  const amountCents = parseYuan(draft.amount);
+  if (!fromId || !toId) {
+    toast("请选择付款方和收款方");
+    return;
+  }
+  if (fromId === toId) {
+    toast("付款方和收款方不能相同");
+    return;
+  }
+  if (amountCents <= 0) {
+    toast("请输入转账金额");
+    return;
+  }
+
+  const result = analyzeTripForSettlement(trip);
+  const fromIndex = trip.members.findIndex((member) => member.id === fromId);
+  const toIndex = trip.members.findIndex((member) => member.id === toId);
+  const fromRemaining = Number(result.remainingNetCents[fromIndex]);
+  const toRemaining = Number(result.remainingNetCents[toIndex]);
+  if (amountCents > Math.min(Math.max(0, -fromRemaining), Math.max(0, toRemaining))) {
+    toast("金额超过剩余待结范围");
+    return;
+  }
+
+  if (draft.editIndex !== undefined) {
+    trip.completedTransfers[draft.editIndex] = {
+      id: trip.completedTransfers[draft.editIndex].id,
+      fromId,
+      toId,
+      amountCents,
+      completedAt: draft.completedAt || Date.now()
+    };
+  } else {
+    trip.completedTransfers.push({
+      id: uid(),
+      fromId,
+      toId,
+      amountCents,
+      completedAt: draft.completedAt || Date.now()
+    });
+  }
   saveState();
-  renderSettlement();
+  state.transferDraft = null;
+  state.view = "settlement";
+  render();
 }
 
 function undoTransfer(index) {
@@ -782,6 +1273,10 @@ function undoTransfer(index) {
 }
 
 $app.addEventListener("click", (event) => {
+  if (state.dragMoved) {
+    state.dragMoved = false;
+    return;
+  }
   const target = event.target.closest("[data-action]");
   if (!target) {
     return;
@@ -824,9 +1319,24 @@ $app.addEventListener("click", (event) => {
     state.view = "trip";
     render();
   } else if (action === "add-item" || action === "insert-item") {
-    openItemForm(null, Number(target.dataset.day));
+    openItemForm(null, Number(target.dataset.day), {
+      afterId: target.dataset.after || null,
+      beforeId: target.dataset.before || null
+    });
   } else if (action === "edit-item") {
     openItemForm(target.dataset.itemId, state.activeDay);
+  } else if (action === "open-status") {
+    state.statusItemId = target.dataset.itemId;
+    state.view = "status";
+    render();
+  } else if (action === "toggle-status-sheet") {
+    const item = trip?.items.find((entry) => entry.id === state.statusItemId);
+    if (item) {
+      const expense = item.expenses[Number(target.dataset.expense)];
+      expense.status = target.dataset.status;
+      saveState();
+      renderStatusSheet();
+    }
   } else if (action === "cancel-item") {
     state.draft = null;
     state.view = "trip";
@@ -849,6 +1359,10 @@ $app.addEventListener("click", (event) => {
     const input = document.getElementById("item-title");
     if (input) {
       input.value = target.dataset.value;
+    }
+    const row = document.getElementById("preset-row");
+    if (row) {
+      row.style.display = "none";
     }
   } else if (action === "add-expense") {
     addExpense();
@@ -878,8 +1392,105 @@ $app.addEventListener("click", (event) => {
       expense.participantIds.push(memberId);
     }
     render();
-  } else if (action === "mark-transfer") {
-    markTransfer(Number(target.dataset.from), Number(target.dataset.to), Number(target.dataset.amount));
+  } else if (action === "open-time-picker") {
+    openTimePicker(target.dataset.mode);
+  } else if (action === "set-time-hour") {
+    if (state.timePicker) {
+      state.timePicker.value = `${String(Number(target.dataset.value)).padStart(2, "0")}:${String(state.timePicker.value.split(":")[1] || "0").padStart(2, "0")}`;
+      state.timePicker.manual = "";
+      updateTimePickerActive();
+    }
+  } else if (action === "set-time-minute") {
+    if (state.timePicker) {
+      state.timePicker.value = `${String(state.timePicker.value.split(":")[0] || "0").padStart(2, "0")}:${String(Number(target.dataset.value)).padStart(2, "0")}`;
+      state.timePicker.manual = "";
+      updateTimePickerActive();
+    }
+  } else if (action === "clear-time") {
+    state.timePicker.manual = "";
+    state.timePicker.value = "";
+    const input = document.getElementById("time-manual");
+    if (input) {
+      input.value = "";
+    }
+  } else if (action === "confirm-time") {
+    confirmTimePicker();
+  } else if (action === "cancel-time") {
+    state.timePicker = null;
+    state.view = "item";
+    render();
+  } else if (action === "add-detail") {
+    const expense = state.draft?.expenses[Number(target.dataset.expense)];
+    if (expense) {
+      expense.details = expense.details || [];
+      expense.details.push(newDetail());
+      renderItemForm();
+    }
+  } else if (action === "remove-detail") {
+    const expense = state.draft?.expenses[Number(target.dataset.expense)];
+    if (expense) {
+      const detail = (expense.details || []).find((entry) => entry.id === target.dataset.detail);
+      if (detail) {
+        detail.imageIds.forEach((imageId) => deleteImageBlob(imageId));
+      }
+      expense.details = (expense.details || []).filter((entry) => entry.id !== target.dataset.detail);
+      renderItemForm();
+    }
+  } else if (action === "add-detail-image") {
+    document.querySelector(`input[data-file-target="detail"][data-expense="${target.dataset.expense}"][data-detail="${target.dataset.detail}"]`)?.click();
+  } else if (action === "remove-detail-image") {
+    const expense = state.draft?.expenses[Number(target.dataset.expense)];
+    const detail = (expense?.details || []).find((entry) => entry.id === target.dataset.detail);
+    if (detail) {
+      detail.imageIds = detail.imageIds.filter((imageId) => imageId !== target.dataset.imageId);
+      deleteImageBlob(target.dataset.imageId);
+      renderItemForm();
+    }
+  } else if (action === "add-note-image") {
+    document.getElementById("note-image-input")?.click();
+  } else if (action === "remove-note-image") {
+    if (state.draft) {
+      state.draft.noteImageIds = (state.draft.noteImageIds || []).filter((imageId) => imageId !== target.dataset.imageId);
+      deleteImageBlob(target.dataset.imageId);
+      renderItemForm();
+    }
+  } else if (action === "new-transfer") {
+    state.transferDraft = {
+      fromId: trip.members[0]?.id || "",
+      toId: trip.members[1]?.id || trip.members[0]?.id || "",
+      amount: "",
+      completedAt: Date.now()
+    };
+    state.view = "transfer";
+    render();
+  } else if (action === "edit-transfer") {
+    state.transferDraft = {
+      fromId: trip.members[Number(target.dataset.from)]?.id,
+      toId: trip.members[Number(target.dataset.to)]?.id,
+      amount: String((Number(target.dataset.amount) / 100).toFixed(2)),
+      completedAt: Date.now()
+    };
+    state.view = "transfer";
+    render();
+  } else if (action === "edit-completed-transfer") {
+    const transfer = trip.completedTransfers[Number(target.dataset.index)];
+    if (transfer) {
+      state.transferDraft = {
+        fromId: transfer.fromId,
+        toId: transfer.toId,
+        amount: String((transfer.amountCents / 100).toFixed(2)),
+        completedAt: transfer.completedAt,
+        editIndex: Number(target.dataset.index)
+      };
+      state.view = "transfer";
+      render();
+    }
+  } else if (action === "save-transfer") {
+    saveTransfer();
+  } else if (action === "cancel-transfer") {
+    state.transferDraft = null;
+    state.view = "settlement";
+    render();
   } else if (action === "undo-transfer") {
     undoTransfer(Number(target.dataset.index));
   } else if (action === "add-member") {
@@ -906,6 +1517,11 @@ $app.addEventListener("change", (event) => {
       expense.payerId = event.target.value || null;
     } else if (field === "subName") {
       expense.subName = event.target.value;
+    } else if (field === "detail-text") {
+      const detail = (expense.details || []).find((entry) => entry.id === event.target.dataset.detail);
+      if (detail) {
+        detail.text = event.target.value;
+      }
     }
     return;
   }
@@ -914,14 +1530,162 @@ $app.addEventListener("change", (event) => {
       state.draft.title = event.target.value;
     } else if (event.target.id === "item-day") {
       state.draft.dayIndex = Number(event.target.value);
-    } else if (event.target.id === "item-start") {
-      state.draft.startTime = event.target.value;
-    } else if (event.target.id === "item-end") {
-      state.draft.endTime = event.target.value;
     } else if (event.target.id === "item-note") {
       state.draft.note = event.target.value;
     }
   }
+  if (state.view === "time" && event.target.id === "time-manual") {
+    if (state.timePicker) {
+      state.timePicker.manual = event.target.value;
+    }
+  }
+  if (state.view === "transfer" && state.transferDraft) {
+    if (event.target.dataset.field === "transfer-from") {
+      state.transferDraft.fromId = event.target.value;
+    } else if (event.target.dataset.field === "transfer-to") {
+      state.transferDraft.toId = event.target.value;
+    } else if (event.target.id === "transfer-amount") {
+      state.transferDraft.amount = event.target.value;
+    } else if (event.target.id === "transfer-time") {
+      state.transferDraft.completedAt = fromDatetimeLocal(event.target.value);
+    }
+  }
+});
+
+$app.addEventListener("focusin", (event) => {
+  if (event.target.id === "item-title") {
+    const row = document.getElementById("preset-row");
+    if (row) {
+      row.style.display = "flex";
+    }
+  }
+});
+
+$app.addEventListener("focusout", (event) => {
+  if (event.target.id === "item-title") {
+    const row = document.getElementById("preset-row");
+    if (row) {
+      row.style.display = "none";
+    }
+  }
+});
+
+$app.addEventListener("input", (event) => {
+  if (state.view === "item" && state.draft) {
+    if (event.target.id === "item-title") {
+      state.draft.title = event.target.value;
+    } else if (event.target.id === "item-note") {
+      state.draft.note = event.target.value;
+    } else if (event.target.dataset.field === "detail-text") {
+      const expense = state.draft.expenses[Number(event.target.dataset.expense)];
+      const detail = (expense?.details || []).find((entry) => entry.id === event.target.dataset.detail);
+      if (detail) {
+        detail.text = event.target.value;
+      }
+    }
+  }
+  if (state.view === "time" && event.target.id === "time-manual" && state.timePicker) {
+    state.timePicker.manual = event.target.value;
+  }
+});
+
+$app.addEventListener("change", async (event) => {
+  if (event.target.id === "note-image-input" && event.target.files?.[0]) {
+    const blob = await processImageFile(event.target.files[0]);
+    const imageId = await saveImageBlob(blob);
+    state.draft.noteImageIds = state.draft.noteImageIds || [];
+    if (state.draft.noteImageIds.length >= 3) {
+      toast("备注最多3张图片");
+    } else {
+      state.draft.noteImageIds.push(imageId);
+      renderItemForm();
+    }
+    event.target.value = "";
+  }
+  if (event.target.dataset.fileTarget === "detail" && event.target.files?.[0]) {
+    const expenseIndex = Number(event.target.dataset.expense);
+    const detailId = event.target.dataset.detail;
+    const expense = state.draft?.expenses[expenseIndex];
+    const detail = (expense?.details || []).find((entry) => entry.id === detailId);
+    if (expense && detail) {
+      const blob = await processImageFile(event.target.files[0]);
+      const imageId = await saveImageBlob(blob);
+      if ((detail.imageIds || []).length >= 3) {
+        toast("每行明细最多3张图片");
+      } else {
+        detail.imageIds = detail.imageIds || [];
+        detail.imageIds.push(imageId);
+        renderItemForm();
+      }
+    }
+    event.target.value = "";
+  }
+});
+
+$app.addEventListener("pointerdown", (event) => {
+  const handle = event.target.closest('[data-action="drag-item"]');
+  if (!handle) {
+    return;
+  }
+  const itemId = handle.dataset.itemId;
+  const card = handle.closest(".item-card");
+  if (!card || itemHasTime(currentTrip().items.find((item) => item.id === itemId))) {
+    return;
+  }
+  event.preventDefault();
+  state.dragging = { itemId, startY: event.clientY, moved: false, targetId: null };
+  card.classList.add("dragging");
+  card.setPointerCapture?.(event.pointerId);
+});
+
+$app.addEventListener("pointermove", (event) => {
+  if (!state.dragging) {
+    return;
+  }
+  const drag = state.dragging;
+  if (Math.abs(event.clientY - drag.startY) > 4) {
+    drag.moved = true;
+  }
+  const cards = Array.from(document.querySelectorAll(".item-card:not(.dragging)"));
+  let targetCard = null;
+  let minDistance = Infinity;
+  for (const card of cards) {
+    const rect = card.getBoundingClientRect();
+    const center = rect.top + rect.height / 2;
+    const distance = Math.abs(event.clientY - center);
+    if (distance < minDistance) {
+      minDistance = distance;
+      targetCard = card;
+    }
+  }
+  cards.forEach((card) => card.classList.remove("drop-before"));
+  if (targetCard) {
+    targetCard.classList.add("drop-before");
+    drag.targetId = targetCard.dataset.itemId;
+  } else {
+    drag.targetId = null;
+  }
+});
+
+$app.addEventListener("pointerup", () => {
+  if (!state.dragging) {
+    return;
+  }
+  const drag = state.dragging;
+  const card = document.querySelector(`.item-card[data-item-id="${drag.itemId}"]`);
+  card?.classList.remove("dragging");
+  document.querySelectorAll(".drop-before").forEach((entry) => entry.classList.remove("drop-before"));
+  if (drag.moved) {
+    const trip = currentTrip();
+    const item = trip.items.find((entry) => entry.id === drag.itemId);
+    if (item) {
+      item.anchorBeforeId = drag.targetId || null;
+      saveState();
+      state.dragMoved = true;
+      renderTrip();
+    }
+  }
+  state.dragging = null;
 });
 
 function createTrip() {
