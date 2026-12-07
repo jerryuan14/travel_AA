@@ -1,0 +1,53 @@
+#pragma once
+
+#include <vector>
+
+namespace travel {
+
+struct GroupTotal {
+  int groupIndex = -1;
+  long long totalCents = 0;
+};
+
+struct TransferSuggestion {
+  int fromIndex = -1;
+  int toIndex = -1;
+  long long amountCents = 0;
+};
+
+struct ExpenseInput {
+  int categoryIndex = -1;
+  int timelineIndex = -1;
+  int payerIndex = -1;
+  long long amountCents = 0;
+  int amountMode = 0;
+  std::vector<int> participantIndices;
+  bool paid = false;
+};
+
+struct CompletedTransferInput {
+  int fromIndex = -1;
+  int toIndex = -1;
+  long long amountCents = 0;
+};
+
+struct SettlementResult {
+  long long paidTotalCents = 0;
+  std::vector<long long> paidCents;
+  std::vector<long long> shouldPayCents;
+  std::vector<long long> originalNetCents;
+  std::vector<long long> remainingNetCents;
+  std::vector<TransferSuggestion> pendingTransfers;
+  std::vector<GroupTotal> categoryTotals;
+  std::vector<GroupTotal> timelineTotals;
+};
+
+SettlementResult analyze(const std::vector<ExpenseInput>& expenses,
+                         const std::vector<CompletedTransferInput>& completedTransfers,
+                         int memberCount);
+
+long long expenseTotalCents(long long amountCents, int amountMode, int participantCount);
+
+long long expensePerPersonCents(long long amountCents, int amountMode, int participantCount);
+
+}  // namespace travel

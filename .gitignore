@@ -1,0 +1,6 @@
+tests/*.exe
+tests/*.o
+*.log
+node_modules/
+.DS_Store
+Thumbs.db
