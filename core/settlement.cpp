@@ -175,6 +175,7 @@ long long expensePerPersonCents(long long amountCents, int amountMode, int parti
 }
 
 std::vector<PairwiseSummary> analyzePairwise(const std::vector<ExpenseInput>& expenses,
+                                             const std::vector<CompletedTransferInput>& completedTransfers,
                                              int memberCount) {
   std::vector<PairwiseSummary> summaries;
   if (memberCount <= 0) {
@@ -183,7 +184,7 @@ std::vector<PairwiseSummary> analyzePairwise(const std::vector<ExpenseInput>& ex
 
   for (int a = 0; a < memberCount; ++a) {
     for (int b = a + 1; b < memberCount; ++b) {
-      summaries.push_back({a, b, 0, 0, 0, 0, 0});
+      summaries.push_back({a, b, 0, 0, 0, 0, 0, 0, 0});
     }
   }
 
@@ -242,6 +243,22 @@ std::vector<PairwiseSummary> analyzePairwise(const std::vector<ExpenseInput>& ex
         summary.bPaidCents += totalCents;
         summary.aOwesB += shares[a];
       }
+    }
+  }
+
+  for (PairwiseSummary& summary : summaries) {
+    long long net = summary.aOwesB - summary.bOwesA;
+    for (const CompletedTransferInput& transfer : completedTransfers) {
+      if (transfer.fromIndex == summary.memberA && transfer.toIndex == summary.memberB) {
+        net -= transfer.amountCents;
+      } else if (transfer.fromIndex == summary.memberB && transfer.toIndex == summary.memberA) {
+        net += transfer.amountCents;
+      }
+    }
+    if (net > 0) {
+      summary.aRemainingOwesB = net;
+    } else if (net < 0) {
+      summary.bRemainingOwesA = -net;
     }
   }
 

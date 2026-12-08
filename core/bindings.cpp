@@ -49,6 +49,8 @@ EMSCRIPTEN_BINDINGS(travel_aa_core) {
       .field("bPaidCents", &PairwiseSummary::bPaidCents)
       .field("aOwesB", &PairwiseSummary::aOwesB)
       .field("bOwesA", &PairwiseSummary::bOwesA)
+      .field("aRemainingOwesB", &PairwiseSummary::aRemainingOwesB)
+      .field("bRemainingOwesA", &PairwiseSummary::bRemainingOwesA)
       .field("sharedExpenseCount", &PairwiseSummary::sharedExpenseCount);
 
   value_object<SettlementResult>("SettlementResult")

@@ -22,6 +22,8 @@ struct PairwiseSummary {
   long long bPaidCents = 0;
   long long aOwesB = 0;
   long long bOwesA = 0;
+  long long aRemainingOwesB = 0;
+  long long bRemainingOwesA = 0;
   int sharedExpenseCount = 0;
 };
 
@@ -61,6 +63,7 @@ long long expenseTotalCents(long long amountCents, int amountMode, int participa
 long long expensePerPersonCents(long long amountCents, int amountMode, int participantCount);
 
 std::vector<PairwiseSummary> analyzePairwise(const std::vector<ExpenseInput>& expenses,
+                                             const std::vector<CompletedTransferInput>& completedTransfers,
                                              int memberCount);
 
 }  // namespace travel

@@ -174,7 +174,7 @@ void testPairwise() {
   expenses[1].participantIndices = {0, 1};
   expenses[1].paid = true;
 
-  auto result = travel::analyzePairwise(expenses, 3);
+  auto result = travel::analyzePairwise(expenses, {}, 3);
   CHECK(result.size() == 3);
   for (const auto& entry : result) {
     if (entry.memberA == 0 && entry.memberB == 1) {
@@ -191,6 +191,25 @@ void testPairwise() {
   }
 }
 
+void testPairwiseRemainingAfterTransfer() {
+  std::vector<ExpenseInput> expenses(1);
+  expenses[0].payerIndex = 0;
+  expenses[0].amountCents = 12000;
+  expenses[0].amountMode = 0;
+  expenses[0].participantIndices = {0, 1};
+  expenses[0].paid = true;
+
+  CompletedTransferInput transfer;
+  transfer.fromIndex = 1;
+  transfer.toIndex = 0;
+  transfer.amountCents = 2000;
+
+  auto result = travel::analyzePairwise(expenses, {transfer}, 2);
+  CHECK(result.size() == 1);
+  CHECK(result[0].bOwesA == 6000);
+  CHECK(result[0].bRemainingOwesA == 4000);
+}
+
 }  // namespace
 
 int main() {
@@ -202,6 +221,7 @@ int main() {
   testFullScenario();
   testCompletedTransferDeduction();
   testPairwise();
+  testPairwiseRemainingAfterTransfer();
   std::cout << "All settlement tests passed.\n";
   return 0;
 }
