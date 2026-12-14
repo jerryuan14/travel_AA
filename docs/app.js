@@ -44,6 +44,8 @@ const state = {
   timePicker: null,
   transferDraft: null,
   transferModal: null,
+  modeModal: null,
+  expandedSettlementMemberId: null,
   itemInsertContext: null,
   dragging: null,
   dragMoved: false,
@@ -79,6 +81,10 @@ function loadState() {
     if (raw) {
       const parsed = JSON.parse(raw);
       state.trips = Array.isArray(parsed.trips) ? parsed.trips : [];
+      state.trips.forEach((trip) => {
+        trip.mode = trip.mode === "record" ? "record" : "plan";
+        trip.completedTransfers = Array.isArray(trip.completedTransfers) ? trip.completedTransfers : [];
+      });
     }
   } catch (error) {
     console.warn("Failed to load saved state", error);
@@ -273,7 +279,7 @@ function newExpense(trip, category) {
     amountMode: null,
     participantIds: trip.members.map((member) => member.id),
     payerId: null,
-    status: null,
+    status: trip.mode === "record" ? "paid" : "unpaid",
     details: []
   };
 }
@@ -485,7 +491,10 @@ function renderTrip() {
       <main class="page">
         <section class="trip-hero">
           <div class="trip-hero-left">
-            <h2 class="trip-title">${escapeHtml(trip.name)}</h2>
+            <div class="trip-title-row">
+              <h2 class="trip-title">${escapeHtml(trip.name)}</h2>
+              <button class="mode-chip ${trip.mode === "record" ? "record" : "plan"}" data-action="change-mode">${trip.mode === "record" ? "记账模式" : "计划模式"}</button>
+            </div>
             <div class="trip-date">${escapeHtml(formatDate(trip.startDate))} - ${escapeHtml(formatDate(trip.endDate))}</div>
           </div>
           <div class="trip-hero-right">
@@ -502,6 +511,7 @@ function renderTrip() {
         </section>
       </main>
       ${state.statusModal ? renderStatusModal() : ""}
+      ${state.modeModal ? renderModeModal() : ""}
     </div>`;
 }
 
@@ -577,6 +587,7 @@ function renderTimelineRow(trip, item) {
     <div class="timeline-row ${alignment}">
       <div class="time-gutter">
         ${start ? `<span class="start-time">${escapeHtml(start)}</span>` : ""}
+        ${start || end ? `<span class="time-connector" aria-hidden="true"></span>` : ""}
         ${end ? `<span class="end-time">${escapeHtml(end)}</span>` : ""}
       </div>
       <div class="timeline-rail"></div>
@@ -937,8 +948,12 @@ function renderSettlement() {
 
   const { expenseVector, transferVector } = buildSettlementVectors(trip);
   const result = core.analyze(expenseVector, transferVector, memberCount);
+  const paidCents = [];
+  const shouldPayCents = [];
   const remainingNetCents = [];
   for (let index = 0; index < memberCount; index++) {
+    paidCents.push(Number(result.paidCents.get(index)));
+    shouldPayCents.push(Number(result.shouldPayCents.get(index)));
     remainingNetCents.push(Number(result.remainingNetCents.get(index)));
   }
   const pairwise = [];
@@ -976,19 +991,20 @@ function renderSettlement() {
       .map((entry) => {
         const otherIndex = entry.memberA === memberIndex ? entry.memberB : entry.memberA;
         const other = trip.members[otherIndex];
+        const transferButton = `<button class="btn pair-transfer-btn" data-action="pair-transfer" data-from="${member.id}" data-to="${other.id}">转账</button>`;
         if (entry.memberA === memberIndex) {
           if (entry.bRemainingOwesA > 0) {
             return `<div class="pair-balance-line"><span class="positive">应收 ${escapeHtml(memberName(trip, other.id))} ${fmtYuan(entry.bRemainingOwesA)}</span></div>`;
           }
           if (entry.aRemainingOwesB > 0) {
-            return `<div class="pair-balance-line"><span class="negative">待付 ${escapeHtml(memberName(trip, other.id))} ${fmtYuan(entry.aRemainingOwesB)}</span></div>`;
+            return `<div class="pair-balance-line"><span class="negative">待付 ${escapeHtml(memberName(trip, other.id))} ${fmtYuan(entry.aRemainingOwesB)}</span>${transferButton}</div>`;
           }
         } else {
           if (entry.aRemainingOwesB > 0) {
             return `<div class="pair-balance-line"><span class="positive">应收 ${escapeHtml(memberName(trip, other.id))} ${fmtYuan(entry.aRemainingOwesB)}</span></div>`;
           }
           if (entry.bRemainingOwesA > 0) {
-            return `<div class="pair-balance-line"><span class="negative">待付 ${escapeHtml(memberName(trip, other.id))} ${fmtYuan(entry.bRemainingOwesA)}</span></div>`;
+            return `<div class="pair-balance-line"><span class="negative">待付 ${escapeHtml(memberName(trip, other.id))} ${fmtYuan(entry.bRemainingOwesA)}</span>${transferButton}</div>`;
           }
         }
         return "";
@@ -1037,15 +1053,19 @@ function renderSettlement() {
       .join("");
 
     return `
-      <details class="settle-member">
-        <summary>
-          <div class="member-settle-summary">
-            <div class="member-settle-top"><strong>${escapeHtml(memberName(trip, member.id))}</strong>${totalText}</div>
-            <div class="pair-balance-list">${pairLines || `<span class="muted">暂无双方待结</span>`}</div>
-          </div>
-        </summary>
-        <div class="pairwise-list">${pairDetails || `<div class="muted">暂无共同账单</div>`}</div>
-      </details>`;
+      <div class="settle-member-card">
+        <div class="member-card-head">
+          <strong>${escapeHtml(memberName(trip, member.id))}</strong>
+          <button class="btn" data-action="toggle-member-detail" data-member="${member.id}">${state.expandedSettlementMemberId === member.id ? "收起明细" : "明细"}</button>
+        </div>
+        <div class="member-metrics">
+          <div><span>总消费</span><strong>${fmtYuan(shouldPayCents[memberIndex])}</strong></div>
+          <div><span>已垫付</span><strong>${fmtYuan(paidCents[memberIndex])}</strong></div>
+          <div><span>剩余待结</span>${totalText}</div>
+        </div>
+        <div class="pair-balance-list">${pairLines || `<span class="muted">暂无双方待结</span>`}</div>
+        ${state.expandedSettlementMemberId === member.id ? `<div class="pairwise-list">${pairDetails || `<div class="muted">暂无共同账单</div>`}</div>` : ""}
+      </div>`;
   }).join("");
 
   $app.innerHTML = `
@@ -1201,6 +1221,51 @@ function renderStatusModal() {
         <div class="modal-divider"></div>
         ${blocks}
         <button class="btn primary block" data-action="save-status-modal">完成</button>
+      </div>
+    </div>`;
+}
+
+function renderModeModal() {
+  const trip = currentTrip();
+  const modal = state.modeModal;
+  if (!trip || !modal) {
+    return "";
+  }
+  const blocks = modal.entries.map((entry) => {
+    const item = trip.items.find((candidate) => candidate.id === entry.itemId);
+    const expense = item?.expenses.find((candidate) => candidate.id === entry.expenseId);
+    if (!item || !expense) {
+      return "";
+    }
+    const category = categoryById(item.categoryId);
+    const name = category.id === "play" && expense.subName
+      ? `${item.title || category.name} ${expense.subName}`
+      : item.title || category.name;
+    const totalCents = expenseTotal(expense);
+    const price = totalCents > 0
+      ? `${fmtYuan(totalCents)}元${expense.amountMode === "perPerson" ? `（${fmtYuan(expense.amountCents)}元/人）` : ""}`
+      : "待定";
+    const nextStatus = modal.draft[expense.id] || expense.status || "unpaid";
+    return `
+      <div class="status-modal-expense">
+        <div class="status-modal-title"><strong>${escapeHtml(name)}</strong><span>${escapeHtml(price)}</span></div>
+        <div class="modal-meta">${escapeHtml(memberName(trip, expense.payerId))}支付 · ${expense.participantIds.length}人分摊</div>
+        <div class="segmented">
+          <button class="${nextStatus === "paid" ? "active" : ""}" data-action="mode-modal-status" data-expense="${expense.id}" data-status="paid">已支付</button>
+          <button class="${nextStatus === "unpaid" ? "active" : ""}" data-action="mode-modal-status" data-expense="${expense.id}" data-status="unpaid">未支付</button>
+        </div>
+      </div>`;
+  }).join("");
+  return `
+    <div class="modal-backdrop" data-action="close-mode-modal">
+      <div class="modal-card mode-modal">
+        <div class="modal-head">
+          <h2>切换到记账模式</h2>
+          <button class="icon-btn" data-action="close-mode-modal" aria-label="关闭">${icon("x", 20)}</button>
+        </div>
+        <div class="modal-divider"></div>
+        ${blocks || `<div class="empty">没有未支付费用</div>`}
+        <button class="btn primary block" data-action="confirm-mode-switch">进入记账模式</button>
       </div>
     </div>`;
 }
@@ -1708,6 +1773,49 @@ $app.addEventListener("click", (event) => {
   } else if (action === "open-settlement") {
     state.view = "settlement";
     render();
+  } else if (action === "change-mode") {
+    if (trip?.mode === "record") {
+      toast("当前已是记账模式");
+    } else if (trip) {
+      const entries = [];
+      const draft = {};
+      for (const item of trip.items) {
+        for (const expense of item.expenses) {
+          if (expense.status !== "paid") {
+            entries.push({ itemId: item.id, expenseId: expense.id });
+            draft[expense.id] = expense.status || "unpaid";
+          }
+        }
+      }
+      state.modeModal = { entries, draft };
+      render();
+    }
+  } else if (action === "mode-modal-status") {
+    if (state.modeModal) {
+      state.modeModal.draft[target.dataset.expense] = target.dataset.status;
+      render();
+    }
+  } else if (action === "confirm-mode-switch") {
+    if (state.modeModal && trip) {
+      state.modeModal.entries.forEach((entry) => {
+        const item = trip.items.find((candidate) => candidate.id === entry.itemId);
+        const expense = item?.expenses.find((candidate) => candidate.id === entry.expenseId);
+        if (expense) {
+          expense.status = state.modeModal.draft[expense.id] || expense.status;
+        }
+      });
+      trip.mode = "record";
+      saveState();
+    }
+    state.modeModal = null;
+    render();
+  } else if (action === "close-mode-modal") {
+    const isBackdrop = target.classList.contains("modal-backdrop");
+    if (isBackdrop && event.target !== target) {
+      return;
+    }
+    state.modeModal = null;
+    render();
   } else if (action === "back-trip") {
     state.view = "trip";
     render();
@@ -1749,7 +1857,8 @@ $app.addEventListener("click", (event) => {
     state.view = "trip";
     render();
   } else if (action === "close-status-modal") {
-    if (event.target !== target) {
+    const isBackdrop = target.classList.contains("modal-backdrop");
+    if (isBackdrop && event.target !== target) {
       return;
     }
     state.statusModal = null;
@@ -1803,7 +1912,11 @@ $app.addEventListener("click", (event) => {
     render();
   } else if (action === "set-payer") {
     const expense = state.draft.expenses[Number(target.dataset.expense)];
-    expense.payerId = target.dataset.member;
+    if (expense.status !== "paid" && expense.payerId === target.dataset.member) {
+      expense.payerId = null;
+    } else {
+      expense.payerId = target.dataset.member;
+    }
     render();
   } else if (action === "set-subname") {
     const expense = state.draft.expenses[Number(target.dataset.expense)];
@@ -1894,6 +2007,22 @@ $app.addEventListener("click", (event) => {
     };
     state.view = "settlement";
     renderSettlement();
+  } else if (action === "pair-transfer") {
+    state.transferModal = {
+      fromId: target.dataset.from,
+      toId: target.dataset.to,
+      amountMode: "all",
+      amount: "",
+      completedAt: Date.now(),
+      pairwise: getPairwiseSummary(trip)
+    };
+    state.view = "settlement";
+    renderSettlement();
+  } else if (action === "toggle-member-detail") {
+    state.expandedSettlementMemberId = state.expandedSettlementMemberId === target.dataset.member
+      ? null
+      : target.dataset.member;
+    renderSettlement();
   } else if (action === "transfer-select-from") {
     if (state.transferModal) {
       state.transferModal.fromId = target.dataset.member;
@@ -1912,7 +2041,8 @@ $app.addEventListener("click", (event) => {
   } else if (action === "save-transfer") {
     saveTransferModal();
   } else if (action === "close-transfer-modal") {
-    if (event.target !== target) {
+    const isBackdrop = target.classList.contains("modal-backdrop");
+    if (isBackdrop && event.target !== target) {
       return;
     }
     state.transferModal = null;
@@ -2107,16 +2237,27 @@ $app.addEventListener("pointerdown", (event) => {
   }
   const itemId = handle.dataset.itemId;
   const card = handle.closest(".item-card");
-  if (!card || itemHasTime(currentTrip().items.find((item) => item.id === itemId))) {
+  const item = currentTrip()?.items.find((entry) => entry.id === itemId);
+  if (!card || !item || itemHasTime(item)) {
     return;
   }
   event.preventDefault();
-  state.dragging = { itemId, startY: event.clientY, moved: false, targetId: null };
+  state.dragging = {
+    itemId,
+    startY: event.clientY,
+    moved: false,
+    targetId: null,
+    pointerId: event.pointerId,
+    handle
+  };
   card.classList.add("dragging");
-  card.setPointerCapture?.(event.pointerId);
+  handle.setPointerCapture?.(event.pointerId);
+  window.addEventListener("pointermove", onItemDragMove);
+  window.addEventListener("pointerup", onItemDragEnd);
+  window.addEventListener("pointercancel", onItemDragCancel);
 });
 
-$app.addEventListener("pointermove", (event) => {
+function onItemDragMove(event) {
   if (!state.dragging) {
     return;
   }
@@ -2124,16 +2265,14 @@ $app.addEventListener("pointermove", (event) => {
   if (Math.abs(event.clientY - drag.startY) > 4) {
     drag.moved = true;
   }
-  const cards = Array.from(document.querySelectorAll(".item-card:not(.dragging)"));
+  const cards = Array.from(document.querySelectorAll(".timeline-card:not(.dragging)"));
   let targetCard = null;
-  let minDistance = Infinity;
   for (const card of cards) {
     const rect = card.getBoundingClientRect();
     const center = rect.top + rect.height / 2;
-    const distance = Math.abs(event.clientY - center);
-    if (distance < minDistance) {
-      minDistance = distance;
+    if (event.clientY < center) {
       targetCard = card;
+      break;
     }
   }
   cards.forEach((card) => card.classList.remove("drop-before"));
@@ -2143,9 +2282,9 @@ $app.addEventListener("pointermove", (event) => {
   } else {
     drag.targetId = null;
   }
-});
+}
 
-$app.addEventListener("pointerup", () => {
+function finishItemDrag(cancelled) {
   if (!state.dragging) {
     return;
   }
@@ -2153,18 +2292,33 @@ $app.addEventListener("pointerup", () => {
   const card = document.querySelector(`.item-card[data-item-id="${drag.itemId}"]`);
   card?.classList.remove("dragging");
   document.querySelectorAll(".drop-before").forEach((entry) => entry.classList.remove("drop-before"));
-  if (drag.moved) {
+  drag.handle.releasePointerCapture?.(drag.pointerId);
+  window.removeEventListener("pointermove", onItemDragMove);
+  window.removeEventListener("pointerup", onItemDragEnd);
+  window.removeEventListener("pointercancel", onItemDragCancel);
+  if (drag.moved && !cancelled) {
     const trip = currentTrip();
     const item = trip.items.find((entry) => entry.id === drag.itemId);
     if (item) {
       item.anchorBeforeId = drag.targetId || null;
       saveState();
       state.dragMoved = true;
+      window.setTimeout(() => {
+        state.dragMoved = false;
+      }, 80);
       renderTrip();
     }
   }
   state.dragging = null;
-});
+}
+
+function onItemDragEnd() {
+  finishItemDrag(false);
+}
+
+function onItemDragCancel() {
+  finishItemDrag(true);
+}
 
 function createTrip() {
   const name = document.getElementById("trip-name").value.trim();
@@ -2189,6 +2343,7 @@ function createTrip() {
     name,
     startDate,
     endDate,
+    mode: "plan",
     currentMemberId: memberId,
     members: [{ id: memberId, name: selfName, isSelf: true }],
     items: [],
