@@ -783,49 +783,40 @@ button {
   width: 100%;
   padding: 6px 0;
   color: var(--muted);
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 700;
   white-space: nowrap;
   line-height: 1.2;
 }
 
 .time-gutter .start-time {
   display: block;
-  width: 100%;
+  width: 80%;
+  margin: 0 auto;
   text-align: center;
 }
 
 .time-gutter .end-time {
   display: block;
-  width: 100%;
+  width: 80%;
+  margin: 0 auto;
   text-align: center;
 }
 
 .time-connector {
   position: absolute;
-  top: 6px;
-  right: 1px;
-  bottom: 6px;
-  width: 8px;
+  top: 25px;
+  bottom: 25px;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
   pointer-events: none;
   background: linear-gradient(
     to bottom,
-    rgba(148, 163, 184, 0.15),
-    rgba(148, 163, 184, 0.85) 16%,
-    rgba(148, 163, 184, 0.85) 84%,
-    rgba(148, 163, 184, 0.15)
-  );
-  clip-path: polygon(
-    50% 0,
-    100% 10%,
-    62% 15%,
-    62% 85%,
-    100% 90%,
-    50% 100%,
-    0 90%,
-    38% 85%,
-    38% 15%,
-    0 10%
+    rgba(148, 163, 184, 0) 0%,
+    rgba(148, 163, 184, 0.9) 5%,
+    rgba(148, 163, 184, 0.9) 95%,
+    rgba(148, 163, 184, 0) 100%
   );
 }
 
@@ -836,11 +827,11 @@ button {
 
 .timeline-row.time-start .time-connector {
   top: 25px;
-  bottom: 6px;
+  bottom: 25px;
 }
 
 .timeline-row.time-end .time-connector {
-  top: 6px;
+  top: 25px;
   bottom: 25px;
 }
 
@@ -1317,6 +1308,149 @@ summary {
 
 .pair-detail-panel .bill-detail-line:last-of-type {
   border-bottom: 0;
+}
+
+.expense-summary-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 9px 0;
+  border-top: 1px dashed var(--line);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.expense-subname {
+  flex: 0 1 52px;
+  max-width: 52px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.mini-avatar-stack {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
+.mini-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid var(--surface);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.mini-avatar + .mini-avatar {
+  margin-left: -6px;
+}
+
+.expense-per-person,
+.expense-payer {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.expense-payer {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.expense-total {
+  margin-left: auto;
+  font-weight: 700;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.item-note-block {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+
+.expense-details-only {
+  margin: 2px 0 8px;
+  padding: 7px 9px;
+  border-radius: var(--radius);
+  background: #f8fafc;
+  font-size: 13px;
+}
+
+.expense-detail-item + .expense-detail-item {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.expense-detail-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.detail-single-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.detail-text-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.detail-image-btn {
+  flex: 0 0 auto;
+}
+
+.detail-thumbnails {
+  margin-top: 8px;
+}
+
+.bill-table {
+  width: 100%;
+}
+
+.bill-table-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 2px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.bill-table-row:last-child {
+  border-bottom: 0;
+}
+
+.bill-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bill-payer {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.bill-average {
+  text-align: right;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 @media (min-width: 600px) {

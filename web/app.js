@@ -564,6 +564,7 @@ function renderTrip(preserveScroll = false) {
 function renderItemCard(trip, item) {
   const category = categoryById(item.categoryId);
   const paidState = itemPaidState(item);
+  const expanded = state.expandedItemId === item.id;
   const statusBadge = paidState === "paid"
     ? `<span class="badge">已支付</span>`
     : paidState === "partial"
@@ -579,21 +580,41 @@ function renderItemCard(trip, item) {
         : expense.status === "paid"
           ? "免费"
           : "待定";
-      const splitText = totalCents > 0
-        ? `${fmtYuan(perPerson)}元/人 · ${expense.participantIds.length}人分摊 · ${memberName(trip, expense.payerId)}支付`
-        : "";
-      const label = category.id === "play" && expense.subName ? expense.subName : category.name;
-      return `
-        <div class="expense-line">
-          <div>
-            <div>${escapeHtml(label)}</div>
-            <div class="split-text">${escapeHtml(splitText)}</div>
-          </div>
-          <div class="amount">${escapeHtml(amountText)}</div>
+      const perPersonText = totalCents > 0
+        ? `${fmtYuan(perPerson)}元/人`
+        : expense.status === "paid"
+          ? "免费"
+          : "待定";
+      const payerText = expense.payerId ? `${memberName(trip, expense.payerId)}支付` : "未设置支付";
+      const showSubName = category.id === "play" && Boolean(expense.subName?.trim());
+      const avatars = expense.participantIds
+        .map((id) => {
+          const index = trip.members.findIndex((member) => member.id === id);
+          const member = trip.members[index];
+          if (!member) {
+            return "";
+          }
+          return `<span class="mini-avatar" style="background:${memberColor(index)}" title="${escapeHtml(member.name)}">${escapeHtml(member.name.slice(0, 1))}</span>`;
+        })
+        .join("");
+      const summary = `
+        <div class="expense-summary-row">
+          ${showSubName ? `<span class="expense-subname">${escapeHtml(expense.subName.trim())}</span>` : ""}
+          <span class="mini-avatar-stack">${avatars}</span>
+          <span class="expense-per-person">${escapeHtml(perPersonText)}</span>
+          <span class="expense-payer">${escapeHtml(payerText)}</span>
+          <span class="expense-total">${escapeHtml(amountText)}</span>
         </div>`;
+      return summary + (expanded ? renderExpenseDetailsOnly(expense) : "");
     })
     .join("");
-  const readOnlyDetail = state.expandedItemId === item.id ? renderItemReadOnlyDetail(trip, item) : "";
+  const noteImages = (item.noteImageIds || []).map((imageId) => `<img class="thumb" data-image-id="${imageId}" alt="备注图片" />`).join("");
+  const noteBlock = item.note || noteImages
+    ? `<div class="item-note-block">
+        ${item.note ? `<div class="item-note">${escapeHtml(item.note)}</div>` : ""}
+        ${noteImages ? `<div class="thumb-row">${noteImages}</div>` : ""}
+      </div>`
+    : "";
 
   return `
     <article class="item-card timeline-card ${itemHasTime(item) ? "" : "draggable-item"}" data-action="toggle-item-detail" data-item-id="${item.id}">
@@ -609,48 +630,26 @@ function renderItemCard(trip, item) {
               <button class="icon-btn card-edit-btn" data-action="edit-item" data-item-id="${item.id}" aria-label="编辑行程">${icon("edit", 17)}</button>
             </div>
           </div>
-          ${item.note ? `<div class="item-note">${escapeHtml(item.note)}</div>` : ""}
-          ${item.noteImageIds?.length ? `<div class="thumb-row">${item.noteImageIds.map((imageId) => `<img class="thumb" data-image-id="${imageId}" alt="备注图片" />`).join("")}</div>` : ""}
         </div>
         ${itemHasTime(item) ? "" : `<button class="drag-handle" data-action="drag-item" data-item-id="${item.id}" aria-label="拖动排序">${icon("grip", 18)}</button>`}
       </div>
       ${lines}
-      ${readOnlyDetail}
+      ${noteBlock}
     </article>`;
 }
 
-function renderItemReadOnlyDetail(trip, item) {
-  const category = categoryById(item.categoryId);
-  const timeText = item.startTime || item.endTime
-    ? `${item.startTime || "未设置"}${item.endTime ? ` - ${item.endTime}` : ""}`
-    : "未设置";
-  const noteImages = (item.noteImageIds || []).map((imageId) => `<img class="thumb" data-image-id="${imageId}" alt="备注图片" />`).join("");
-  const expenseDetails = item.expenses.map((expense) => {
-    const totalCents = expenseTotal(expense);
-    const name = category.id === "play" && expense.subName ? expense.subName : category.name;
-    const price = totalCents > 0
-      ? `${fmtYuan(totalCents)}元${expense.amountMode === "perPerson" ? `（${fmtYuan(expense.amountCents)}元/人）` : "（总价）"}`
-      : "待定";
-    const status = expense.status === "paid" ? "已支付" : expense.status === "unpaid" ? "未支付" : "未设置";
-    const participants = expense.participantIds.map((id) => memberName(trip, id)).join("、") || "未设置";
-    const details = (expense.details || []).map((detail) => `
-      <div class="readonly-detail-row">
-        ${detail.text ? `<div>${escapeHtml(detail.text)}</div>` : ""}
-        ${(detail.imageIds || []).length ? `<div class="thumb-row">${detail.imageIds.map((imageId) => `<img class="thumb" data-image-id="${imageId}" alt="明细图片" />`).join("")}</div>` : ""}
-      </div>`).join("");
-    return `
-      <div class="readonly-expense">
-        <div class="readonly-line"><strong>${escapeHtml(name)}</strong><span>${escapeHtml(price)}</span></div>
-        <div class="muted">${escapeHtml(memberName(trip, expense.payerId))}付款 · ${escapeHtml(participants)} · ${status}</div>
-        ${details}
-      </div>`;
-  }).join("");
+function renderExpenseDetailsOnly(expense) {
+  const details = (expense.details || []).filter((detail) => detail.text?.trim() || (detail.imageIds || []).length);
+  if (details.length === 0) {
+    return "";
+  }
   return `
-    <div class="item-readonly-detail">
-      <div class="readonly-line"><span>${escapeHtml(category.name)}</span><span>${escapeHtml(timeText)}</span></div>
-      ${item.note ? `<div class="readonly-note">${escapeHtml(item.note)}</div>` : ""}
-      ${noteImages ? `<div class="thumb-row">${noteImages}</div>` : ""}
-      <div class="readonly-expenses">${expenseDetails}</div>
+    <div class="expense-details-only">
+      ${details.map((detail) => `
+        <div class="expense-detail-item">
+          ${detail.text?.trim() ? `<div class="expense-detail-text">${escapeHtml(detail.text)}</div>` : ""}
+          ${(detail.imageIds || []).length ? `<div class="thumb-row">${detail.imageIds.map((imageId) => `<img class="thumb" data-image-id="${imageId}" alt="明细图片" />`).join("")}</div>` : ""}
+        </div>`).join("")}
     </div>`;
 }
 
@@ -790,13 +789,13 @@ function renderExpenseEditor(trip, draft, expense, index, isPlay) {
   }).join("");
   const details = (expense.details || []).map((detail) => `
     <div class="detail-row" data-detail-row="${detail.id}">
-      <input class="input" data-field="detail-text" data-expense="${index}" data-detail="${detail.id}" value="${escapeHtml(detail.text)}" placeholder="文字明细" />
-      <div class="thumb-row">${(detail.imageIds || []).map((imageId) => `<div class="image-thumb"><img data-image-id="${imageId}" alt="明细图片" /><button class="icon-btn remove-image" data-action="remove-detail-image" data-expense="${index}" data-detail="${detail.id}" data-image-id="${imageId}" aria-label="删除图片">${icon("x", 16)}</button></div>`).join("")}</div>
-      <div class="row">
-        <button class="btn ghost" data-action="add-detail-image" data-expense="${index}" data-detail="${detail.id}">${icon("image", 16)} 添加图片</button>
+      <div class="detail-single-row">
+        <input class="input detail-text-input" data-field="detail-text" data-expense="${index}" data-detail="${detail.id}" value="${escapeHtml(detail.text)}" placeholder="文字明细" />
+        <button class="icon-btn detail-image-btn" data-action="add-detail-image" data-expense="${index}" data-detail="${detail.id}" aria-label="添加图片">${icon("image", 18)}</button>
         <button class="icon-btn" data-action="remove-detail" data-expense="${index}" data-detail="${detail.id}" aria-label="删除明细">${icon("trash", 17)}</button>
         <input type="file" accept="image/*" hidden data-file-target="detail" data-expense="${index}" data-detail="${detail.id}" />
       </div>
+      ${(detail.imageIds || []).length ? `<div class="thumb-row detail-thumbnails">${(detail.imageIds || []).map((imageId) => `<div class="image-thumb"><img data-image-id="${imageId}" alt="明细图片" /><button class="icon-btn remove-image" data-action="remove-detail-image" data-expense="${index}" data-detail="${detail.id}" data-image-id="${imageId}" aria-label="删除图片">${icon("x", 16)}</button></div>`).join("")}</div>` : ""}
     </div>`).join("");
 
   return `
@@ -841,13 +840,9 @@ function renderInlineTimePicker() {
   }).join("");
   return `
     <div class="inline-time-picker">
-      <div class="inline-time-head">
-        <strong>${picker.mode === "start" ? "选择开始时间" : "选择结束时间"}</strong>
-        <button class="icon-btn" data-action="cancel-time" aria-label="关闭">${icon("x", 18)}</button>
-      </div>
       <div class="time-picker">
-        <div class="time-column"><div class="muted">时</div>${hourOptions}</div>
-        <div class="time-column"><div class="muted">分</div>${minuteOptions}</div>
+        <div class="time-column">${hourOptions}</div>
+        <div class="time-column">${minuteOptions}</div>
       </div>
       ${picker.showManual ? `<input class="input" id="time-manual" value="${escapeHtml(picker.manual || "")}" placeholder="手动输入，例如 08:03" />` : ""}
       <div class="row">
@@ -1140,7 +1135,12 @@ function renderSettlement() {
             const title = category.id === "play" && expense.subName
               ? `${item.title || category.name} ${expense.subName}`
               : item.title || category.name;
-            bills.push(`<div class="bill-detail-line">${escapeHtml(title)}｜${escapeHtml(memberName(trip, expense.payerId))}付款｜${fmtYuan(expensePerPerson(expense))}元/人</div>`);
+            bills.push(`
+              <div class="bill-table-row">
+                <span class="bill-name">${escapeHtml(title)}</span>
+                <span class="bill-payer">${escapeHtml(memberName(trip, expense.payerId))}付款</span>
+                <span class="bill-average">${fmtYuan(expensePerPerson(expense))}元/人</span>
+              </div>`);
           }
         }
         const transferRows = trip.completedTransfers
@@ -1159,13 +1159,13 @@ function renderSettlement() {
             <div class="pair-balance-line">
               ${lineText}
               <span class="pair-actions">
-                <button class="btn pair-detail-btn" data-action="toggle-pair-detail" data-key="${pairKey}">${expanded ? "收起明细" : "明细"}</button>
                 ${payable ? transferButton : ""}
+                <button class="btn pair-detail-btn" data-action="toggle-pair-detail" data-key="${pairKey}">${expanded ? "收起明细" : "明细"}</button>
               </span>
             </div>
             ${expanded ? `
               <div class="pair-detail-panel">
-                ${bills.join("") || `<div class="muted">暂无直接账单</div>`}
+                ${bills.length ? `<div class="bill-table">${bills.join("")}</div>` : `<div class="muted">暂无直接账单</div>`}
                 ${transferRows ? `<div class="transfer-history">${transferRows}</div>` : ""}
               </div>` : ""}
           </div>`;
@@ -1716,7 +1716,14 @@ function openTimePicker(mode, showManual = false) {
   } else if (mode === "end" && draft.endTime) {
     initial = draft.endTime;
   }
-  state.timePicker = { mode, value: initial, manual: "", showManual, inline: true };
+  const confirmed = mode === "start" ? draft.startTime : draft.endTime;
+  state.timePicker = {
+    mode,
+    value: initial,
+    manual: showManual ? (confirmed || "") : "",
+    showManual,
+    inline: true
+  };
   state.view = "item";
   renderItemForm(true);
 }
@@ -1736,8 +1743,9 @@ function updateTimePickerActive() {
 
 function confirmTimePicker() {
   const picker = state.timePicker;
-  const manual = document.getElementById("time-manual")?.value || "";
-  const value = manual || picker.value || "";
+  const value = picker.showManual
+    ? (document.getElementById("time-manual")?.value || "")
+    : (picker.value || "");
   if (picker.mode === "start") {
     state.draft.startTime = value;
   } else {
@@ -2098,11 +2106,14 @@ $app.addEventListener("click", (event) => {
       updateTimePickerActive();
     }
   } else if (action === "clear-time") {
-    state.timePicker.manual = "";
-    state.timePicker.value = "";
-    const input = document.getElementById("time-manual");
-    if (input) {
-      input.value = "";
+    if (state.timePicker) {
+      if (state.timePicker.mode === "start") {
+        state.draft.startTime = "";
+      } else {
+        state.draft.endTime = "";
+      }
+      state.timePicker = null;
+      renderItemForm(true);
     }
   } else if (action === "confirm-time") {
     confirmTimePicker();
@@ -2122,7 +2133,11 @@ $app.addEventListener("click", (event) => {
     if (expense) {
       const detail = (expense.details || []).find((entry) => entry.id === target.dataset.detail);
       if (detail) {
-        detail.imageIds.forEach((imageId) => deleteImageBlob(imageId));
+        const hasContent = Boolean(detail.text?.trim()) || (detail.imageIds || []).length > 0;
+        if (hasContent && !window.confirm("确定删除这条费用明细吗？")) {
+          return;
+        }
+        (detail.imageIds || []).forEach((imageId) => deleteImageBlob(imageId));
       }
       expense.details = (expense.details || []).filter((entry) => entry.id !== target.dataset.detail);
       renderItemForm(true);
