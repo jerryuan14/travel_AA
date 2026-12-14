@@ -779,7 +779,8 @@ button {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  align-items: flex-end;
+  align-items: stretch;
+  width: 100%;
   padding: 6px 0;
   color: var(--muted);
   font-size: 14px;
@@ -789,52 +790,58 @@ button {
 }
 
 .time-gutter .start-time {
-  align-self: flex-start;
+  display: block;
+  width: 100%;
+  text-align: center;
 }
 
 .time-gutter .end-time {
-  align-self: flex-start;
+  display: block;
+  width: 100%;
+  text-align: center;
 }
 
 .time-connector {
   position: absolute;
-  right: 5px;
-  width: 2px;
-  background: #94a3b8;
-}
-
-.time-connector::before,
-.time-connector::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  width: 6px;
-  height: 6px;
-  transform: translateX(-50%) rotate(45deg);
-  background: #94a3b8;
-}
-
-.time-connector::before {
-  top: -3px;
-}
-
-.time-connector::after {
-  bottom: -3px;
+  top: 6px;
+  right: 1px;
+  bottom: 6px;
+  width: 8px;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    rgba(148, 163, 184, 0.15),
+    rgba(148, 163, 184, 0.85) 16%,
+    rgba(148, 163, 184, 0.85) 84%,
+    rgba(148, 163, 184, 0.15)
+  );
+  clip-path: polygon(
+    50% 0,
+    100% 10%,
+    62% 15%,
+    62% 85%,
+    100% 90%,
+    50% 100%,
+    0 90%,
+    38% 85%,
+    38% 15%,
+    0 10%
+  );
 }
 
 .timeline-row.time-both .time-connector {
-  top: 27px;
-  bottom: 27px;
+  top: 25px;
+  bottom: 25px;
 }
 
 .timeline-row.time-start .time-connector {
-  top: 27px;
-  height: 24px;
+  top: 25px;
+  bottom: 6px;
 }
 
 .timeline-row.time-end .time-connector {
-  bottom: 27px;
-  height: 24px;
+  top: 6px;
+  bottom: 25px;
 }
 
 .timeline-row.time-start .time-gutter,
@@ -1125,6 +1132,191 @@ summary {
 
 #toast.show {
   opacity: 1;
+}
+
+.trip-title-button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 24px;
+  font-weight: 800;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mode-description {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #f8fafc;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.mode-description p {
+  margin: 4px 0;
+}
+
+.draft-member-list {
+  margin-bottom: 10px;
+}
+
+.draft-member-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.draft-member-row .grow {
+  flex: 1;
+  font-weight: 600;
+}
+
+.mode-locked {
+  pointer-events: none;
+}
+
+.time-fields-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+
+.time-field {
+  position: relative;
+  min-width: 0;
+}
+
+.time-field > .input {
+  width: 100%;
+}
+
+.inline-time-picker {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  width: 100%;
+  margin-top: 0;
+  padding: 8px;
+  background: var(--surface);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.18);
+}
+
+.inline-time-head {
+  gap: 4px;
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+
+.inline-time-picker .time-picker {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.inline-time-picker .time-column {
+  max-height: 140px;
+  padding: 2px;
+}
+
+.inline-time-picker .time-option {
+  min-height: 28px;
+  font-size: 13px;
+}
+
+.inline-time-picker .row {
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.inline-time-picker .btn {
+  min-height: 32px;
+  padding: 4px 8px;
+  font-size: 13px;
+}
+
+.item-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.card-edit-btn {
+  width: 30px;
+  height: 30px;
+  color: var(--muted);
+}
+
+.item-readonly-detail {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  cursor: default;
+}
+
+.readonly-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
+}
+
+.readonly-note {
+  margin-top: 6px;
+  white-space: pre-wrap;
+}
+
+.readonly-expenses {
+  margin-top: 8px;
+}
+
+.readonly-expense {
+  padding: 8px 0;
+  border-top: 1px dashed var(--line);
+}
+
+.readonly-detail-row {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: var(--radius);
+  background: #f8fafc;
+  font-size: 13px;
+}
+
+.pair-section {
+  padding: 5px 0;
+}
+
+.pair-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.pair-detail-btn {
+  min-height: 30px;
+  padding: 3px 10px;
+  font-size: 12px;
+}
+
+.pair-detail-panel {
+  margin: 6px 0 4px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #f8fafc;
+}
+
+.pair-detail-panel .bill-detail-line:last-of-type {
+  border-bottom: 0;
 }
 
 @media (min-width: 600px) {
