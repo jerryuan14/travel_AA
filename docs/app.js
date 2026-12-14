@@ -49,6 +49,7 @@ const state = {
   expandedSettlementPairKey: null,
   expandedItemId: null,
   tripForm: null,
+  detailDeleteConfirm: null,
   itemInsertContext: null,
   dragging: null,
   dragMoved: false,
@@ -394,6 +395,18 @@ function itemHasTime(item) {
   return Boolean(item.startTime || item.endTime);
 }
 
+function itemKnownTimes(item) {
+  return [item.startTime, item.endTime].filter(Boolean).sort();
+}
+
+function itemHasCompleteTime(item) {
+  return Boolean(item.startTime && item.endTime);
+}
+
+function itemReferenceTime(item) {
+  return item.startTime || item.endTime || "";
+}
+
 function floorMinutesTo5(time) {
   if (!time) {
     return "";
@@ -416,15 +429,19 @@ function ceilMinutesTo5(time) {
 }
 
 function orderItemsForDay(trip, dayIndex) {
-  const dayItems = trip.items.filter((item) => item.dayIndex === dayIndex);
-  const timed = dayItems
-    .filter(itemHasTime)
-    .slice()
-    .sort((a, b) => (a.startTime || "99:99").localeCompare(b.startTime || "99:99"));
-  const untimed = dayItems.filter((item) => !itemHasTime(item));
-  const ordered = timed.slice();
+  return orderDayItems(trip.items.filter((item) => item.dayIndex === dayIndex));
+}
 
-  for (const item of untimed) {
+function orderDayItems(dayItems) {
+  const isAutoTimed = (item) => itemKnownTimes(item).length > 0 && !item.manualOrder;
+  const autoTimed = dayItems
+    .filter(isAutoTimed)
+    .slice()
+    .sort((a, b) => itemReferenceTime(a).localeCompare(itemReferenceTime(b)));
+  const manualItems = dayItems.filter((item) => !isAutoTimed(item));
+  const ordered = autoTimed.slice();
+
+  for (const item of manualItems) {
     if (item.anchorBeforeId) {
       const anchorIndex = ordered.findIndex((entry) => entry.id === item.anchorBeforeId);
       if (anchorIndex >= 0) {
@@ -439,6 +456,106 @@ function orderItemsForDay(trip, dayIndex) {
   return ordered;
 }
 
+function itemParticipantSet(item) {
+  const participants = new Set();
+  for (const expense of item.expenses || []) {
+    for (const id of expense.participantIds || []) {
+      participants.add(id);
+    }
+  }
+  return participants;
+}
+
+function itemsHaveCommonParticipant(a, b) {
+  const left = itemParticipantSet(a);
+  const right = itemParticipantSet(b);
+  for (const id of left) {
+    if (right.has(id)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function itemsHaveTimeConflict(a, b) {
+  const aStart = Boolean(a.startTime);
+  const aEnd = Boolean(a.endTime);
+  const bStart = Boolean(b.startTime);
+  const bEnd = Boolean(b.endTime);
+  const aComplete = aStart && aEnd;
+  const bComplete = bStart && bEnd;
+  if (aComplete && bComplete) {
+    return a.startTime < b.endTime && b.startTime < a.endTime;
+  }
+  if (aComplete) {
+    return (bStart && b.startTime >= a.startTime && b.startTime <= a.endTime) ||
+      (bEnd && b.endTime >= a.startTime && b.endTime <= a.endTime);
+  }
+  if (bComplete) {
+    return itemsHaveTimeConflict(b, a);
+  }
+  if (aStart && !aEnd && bStart && !bEnd) {
+    return a.startTime === b.startTime;
+  }
+  if (!aStart && aEnd && !bStart && bEnd) {
+    return a.endTime === b.endTime;
+  }
+  return false;
+}
+
+function computeConflictItemIds(trip, dayIndex) {
+  const dayItems = trip.items.filter((item) => item.dayIndex === dayIndex);
+  const conflicts = new Set();
+  for (let i = 0; i < dayItems.length; i++) {
+    for (let j = i + 1; j < dayItems.length; j++) {
+      const a = dayItems[i];
+      const b = dayItems[j];
+      if (itemsHaveTimeConflict(a, b) && itemsHaveCommonParticipant(a, b)) {
+        conflicts.add(a.id);
+        conflicts.add(b.id);
+      }
+    }
+  }
+  return conflicts;
+}
+
+function isDragTargetValid(trip, dayIndex, movedItem, targetId) {
+  const dayItems = trip.items
+    .filter((item) => item.dayIndex === dayIndex)
+    .map((item) => item.id === movedItem.id
+      ? { ...item, manualOrder: true, anchorBeforeId: targetId || null }
+      : item);
+  const ordered = orderDayItems(dayItems);
+  const movedIndex = ordered.findIndex((item) => item.id === movedItem.id);
+  if (movedIndex < 0) {
+    return false;
+  }
+  const movedTimes = itemKnownTimes(movedItem);
+  if (movedTimes.length === 0) {
+    return true;
+  }
+  const movedMin = movedTimes[0];
+  const movedMax = movedTimes[movedTimes.length - 1];
+  for (let index = 0; index < ordered.length; index++) {
+    if (index === movedIndex) {
+      continue;
+    }
+    const otherTimes = itemKnownTimes(ordered[index]);
+    if (otherTimes.length === 0) {
+      continue;
+    }
+    const otherMin = otherTimes[0];
+    const otherMax = otherTimes[otherTimes.length - 1];
+    if (index < movedIndex && movedMin < otherMax) {
+      return false;
+    }
+    if (index > movedIndex && movedMax > otherMin) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function renderTripForm() {
   const form = state.tripForm;
   if (!form) {
@@ -450,7 +567,7 @@ function renderTripForm() {
   const memberRows = form.members.map((member, index) => `
     <div class="draft-member-row">
       <span class="avatar" style="background:${memberColor(index)}">${escapeHtml(member.name.slice(0, 1))}</span>
-      <span class="grow">${escapeHtml(member.name)}</span>
+      <input class="input member-name-input grow" data-member-name="${member.id}" maxlength="12" value="${escapeHtml(member.name)}" />
       <button class="icon-btn" data-action="remove-trip-member" data-member="${member.id}" aria-label="删除成员">${icon("trash", 17)}</button>
     </div>`).join("");
   const modeButtons = form.mode === "record"
@@ -511,6 +628,7 @@ function renderTrip(preserveScroll = false) {
   const dates = dayDates(trip);
   state.activeDay = Math.min(Math.max(0, state.activeDay), Math.max(0, dates.length - 1));
   const items = orderItemsForDay(trip, state.activeDay);
+  const conflictIds = computeConflictItemIds(trip, state.activeDay);
 
   const dayTabs = dates
     .map((date, index) => `<button class="day-tab ${index === state.activeDay ? "active" : ""}" data-action="set-day" data-day="${index}">${escapeHtml(formatDay(date, index))}</button>`)
@@ -520,7 +638,7 @@ function renderTrip(preserveScroll = false) {
   if (items.length > 0) {
     for (let index = 0; index < items.length; index++) {
       timeline.push(renderTimelineGap(state.activeDay, items[index].id, index > 0 ? items[index - 1].id : "", false));
-      timeline.push(renderTimelineRow(trip, items[index]));
+      timeline.push(renderTimelineRow(trip, items[index], conflictIds.has(items[index].id)));
     }
     timeline.push(renderTimelineGap(state.activeDay, "", "", true));
   }
@@ -559,6 +677,7 @@ function renderTrip(preserveScroll = false) {
   if (preserveScroll) {
     requestAnimationFrame(() => window.scrollTo(0, scrollY));
   }
+  requestAnimationFrame(() => scrollActiveDayIntoView(true));
 }
 
 function renderItemCard(trip, item) {
@@ -615,6 +734,7 @@ function renderItemCard(trip, item) {
         ${noteImages ? `<div class="thumb-row">${noteImages}</div>` : ""}
       </div>`
     : "";
+  const canDrag = !itemHasCompleteTime(item);
 
   return `
     <article class="item-card timeline-card ${itemHasTime(item) ? "" : "draggable-item"}" data-action="toggle-item-detail" data-item-id="${item.id}">
@@ -631,7 +751,7 @@ function renderItemCard(trip, item) {
             </div>
           </div>
         </div>
-        ${itemHasTime(item) ? "" : `<button class="drag-handle" data-action="drag-item" data-item-id="${item.id}" aria-label="拖动排序">${icon("grip", 18)}</button>`}
+        <button class="drag-handle ${canDrag ? "" : "disabled"}" data-action="drag-item" data-item-id="${item.id}" aria-label="拖动排序" aria-disabled="${canDrag ? "false" : "true"}" ${canDrag ? "" : "disabled"}>${icon("grip", 18)}</button>
       </div>
       ${lines}
       ${noteBlock}
@@ -664,7 +784,7 @@ function renderTimelineGap(dayIndex, beforeId, afterId, bottom) {
     </div>`;
 }
 
-function renderTimelineRow(trip, item) {
+function renderTimelineRow(trip, item, hasConflict = false) {
   const start = item.startTime || "";
   const end = item.endTime || "";
   const alignment = start && end ? "time-both" : start ? "time-start" : end ? "time-end" : "time-none";
@@ -672,12 +792,29 @@ function renderTimelineRow(trip, item) {
     <div class="timeline-row ${alignment}">
       <div class="time-gutter">
         ${start ? `<span class="start-time">${escapeHtml(start)}</span>` : ""}
-        <span class="time-connector" aria-hidden="true"></span>
+        <span class="time-connector ${hasConflict ? "conflict" : ""}" aria-hidden="true"></span>
         ${end ? `<span class="end-time">${escapeHtml(end)}</span>` : ""}
       </div>
       <div class="timeline-rail"></div>
       ${renderItemCard(trip, item)}
     </div>`;
+}
+
+function scrollActiveDayIntoView(smooth = true) {
+  const container = document.querySelector(".day-tabs");
+  const active = container?.querySelector(".day-tab.active");
+  if (!container || !active) {
+    return;
+  }
+  const maxScroll = Math.max(0, container.scrollWidth - container.clientWidth);
+  const containerRect = container.getBoundingClientRect();
+  const activeRect = active.getBoundingClientRect();
+  const activeLeft = activeRect.left - containerRect.left + container.scrollLeft;
+  const targetLeft = activeLeft - (container.clientWidth - activeRect.width) / 2;
+  container.scrollTo({
+    left: Math.max(0, Math.min(maxScroll, targetLeft)),
+    behavior: smooth ? "smooth" : "auto"
+  });
 }
 
 function renderItemForm(preserveScroll = false) {
@@ -754,6 +891,7 @@ function renderItemForm(preserveScroll = false) {
         <button class="btn primary block" data-action="save-item">完成</button>
         ${trip.items.some((item) => item.id === draft.id) ? `<button class="btn danger block" style="margin-top:10px" data-action="delete-item">${icon("trash", 17)} 删除这条行程</button>` : ""}
       </main>
+      ${state.detailDeleteConfirm ? renderDetailDeleteModal() : ""}
     </div>`;
   if (state.timePicker) {
     requestAnimationFrame(() => {
@@ -850,6 +988,35 @@ function renderInlineTimePicker() {
         <button class="btn primary grow" data-action="confirm-time">完成</button>
       </div>
     </div>`;
+}
+
+function renderDetailDeleteModal() {
+  return `
+    <div class="modal-backdrop" data-action="cancel-detail-delete">
+      <div class="modal-card confirm-modal">
+        <div class="modal-head"><h2>删除明细</h2></div>
+        <div class="modal-divider"></div>
+        <p class="confirm-message">确定删除这条费用明细吗？</p>
+        <div class="row confirm-actions">
+          <button class="btn grow" data-action="cancel-detail-delete">取消</button>
+          <button class="btn danger grow" data-action="confirm-detail-delete">删除</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function deleteDraftDetail(expenseIndex, detailId) {
+  const expense = state.draft?.expenses[expenseIndex];
+  if (!expense) {
+    return;
+  }
+  const detail = (expense.details || []).find((entry) => entry.id === detailId);
+  if (detail) {
+    (detail.imageIds || []).forEach((imageId) => deleteImageBlob(imageId));
+  }
+  expense.details = (expense.details || []).filter((entry) => entry.id !== detailId);
+  state.detailDeleteConfirm = null;
+  renderItemForm(true);
 }
 
 function renderSettlementLegacy() {
@@ -1575,6 +1742,7 @@ function openItemForm(itemId, dayIndex, context = {}) {
   }
   state.itemInsertContext = context;
   state.draft = draft;
+  state.detailDeleteConfirm = null;
   state.view = "item";
   render();
 }
@@ -1649,12 +1817,24 @@ function saveDraftItem() {
 
   const index = trip.items.findIndex((item) => item.id === draft.id);
   if (index >= 0) {
+    const existing = trip.items[index];
+    const timeChanged = existing.startTime !== draft.startTime || existing.endTime !== draft.endTime;
+    if (timeChanged && !itemHasCompleteTime(draft)) {
+      draft.manualOrder = false;
+      draft.anchorBeforeId = null;
+    } else if (draft.manualOrder === undefined) {
+      draft.manualOrder = existing.manualOrder;
+    }
     trip.items[index] = draft;
   } else {
+    if (itemHasCompleteTime(draft)) {
+      draft.manualOrder = false;
+    }
     trip.items.push(draft);
   }
   saveState();
   state.draft = null;
+  state.detailDeleteConfirm = null;
   state.view = "trip";
   render();
 }
@@ -2026,6 +2206,7 @@ $app.addEventListener("click", (event) => {
     }
   } else if (action === "cancel-item") {
     state.draft = null;
+    state.detailDeleteConfirm = null;
     state.view = "trip";
     render();
   } else if (action === "save-item") {
@@ -2035,6 +2216,7 @@ $app.addEventListener("click", (event) => {
       const itemId = state.draft.id;
       trip.items = trip.items.filter((item) => item.id !== itemId);
       state.draft = null;
+      state.detailDeleteConfirm = null;
       saveState();
       state.view = "trip";
       render();
@@ -2129,18 +2311,28 @@ $app.addEventListener("click", (event) => {
       renderItemForm(true);
     }
   } else if (action === "remove-detail") {
-    const expense = state.draft?.expenses[Number(target.dataset.expense)];
-    if (expense) {
-      const detail = (expense.details || []).find((entry) => entry.id === target.dataset.detail);
-      if (detail) {
-        const hasContent = Boolean(detail.text?.trim()) || (detail.imageIds || []).length > 0;
-        if (hasContent && !window.confirm("确定删除这条费用明细吗？")) {
-          return;
-        }
-        (detail.imageIds || []).forEach((imageId) => deleteImageBlob(imageId));
+    const expenseIndex = Number(target.dataset.expense);
+    const expense = state.draft?.expenses[expenseIndex];
+    const detail = (expense?.details || []).find((entry) => entry.id === target.dataset.detail);
+    if (detail) {
+      const hasContent = Boolean(detail.text?.trim()) || (detail.imageIds || []).length > 0;
+      if (hasContent) {
+        state.detailDeleteConfirm = { expenseIndex, detailId: detail.id };
+        renderItemForm(true);
+      } else {
+        deleteDraftDetail(expenseIndex, detail.id);
       }
-      expense.details = (expense.details || []).filter((entry) => entry.id !== target.dataset.detail);
-      renderItemForm(true);
+    }
+  } else if (action === "cancel-detail-delete") {
+    const isBackdrop = target.classList.contains("modal-backdrop");
+    if (isBackdrop && event.target !== target) {
+      return;
+    }
+    state.detailDeleteConfirm = null;
+    renderItemForm(true);
+  } else if (action === "confirm-detail-delete") {
+    if (state.detailDeleteConfirm) {
+      deleteDraftDetail(state.detailDeleteConfirm.expenseIndex, state.detailDeleteConfirm.detailId);
     }
   } else if (action === "add-detail-image") {
     document.querySelector(`input[data-file-target="detail"][data-expense="${target.dataset.expense}"][data-detail="${target.dataset.detail}"]`)?.click();
@@ -2234,6 +2426,20 @@ $app.addEventListener("click", (event) => {
     deleteMember(target.dataset.member);
   }
 });
+
+$app.addEventListener("wheel", (event) => {
+  const tabs = event.target.closest(".day-tabs");
+  if (!tabs || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) {
+    return;
+  }
+  const canScroll = event.deltaY > 0
+    ? tabs.scrollLeft + tabs.clientWidth < tabs.scrollWidth - 1
+    : tabs.scrollLeft > 0;
+  if (canScroll) {
+    event.preventDefault();
+    tabs.scrollLeft += event.deltaY;
+  }
+}, { passive: false });
 
 $app.addEventListener("change", (event) => {
   const field = event.target.dataset.field;
@@ -2398,7 +2604,7 @@ $app.addEventListener("pointerdown", (event) => {
   const itemId = handle.dataset.itemId;
   const card = handle.closest(".item-card");
   const item = currentTrip()?.items.find((entry) => entry.id === itemId);
-  if (!card || !item || itemHasTime(item)) {
+  if (!card || !item || itemHasCompleteTime(item)) {
     return;
   }
   event.preventDefault();
@@ -2407,6 +2613,7 @@ $app.addEventListener("pointerdown", (event) => {
     startY: event.clientY,
     moved: false,
     targetId: null,
+    valid: true,
     pointerId: event.pointerId,
     handle
   };
@@ -2436,11 +2643,14 @@ function onItemDragMove(event) {
     }
   }
   cards.forEach((card) => card.classList.remove("drop-before"));
-  if (targetCard) {
+  const targetId = targetCard ? targetCard.dataset.itemId : null;
+  const trip = currentTrip();
+  const item = trip?.items.find((entry) => entry.id === drag.itemId);
+  const valid = Boolean(trip && item && isDragTargetValid(trip, state.activeDay, item, targetId));
+  drag.valid = valid;
+  drag.targetId = targetId;
+  if (targetCard && valid) {
     targetCard.classList.add("drop-before");
-    drag.targetId = targetCard.dataset.itemId;
-  } else {
-    drag.targetId = null;
   }
 }
 
@@ -2460,13 +2670,21 @@ function finishItemDrag(cancelled) {
     const trip = currentTrip();
     const item = trip.items.find((entry) => entry.id === drag.itemId);
     if (item) {
-      item.anchorBeforeId = drag.targetId || null;
-      saveState();
+      const valid = drag.valid && isDragTargetValid(trip, state.activeDay, item, drag.targetId);
+      if (!valid) {
+        toast("该位置与时间安排冲突");
+      } else {
+        item.manualOrder = true;
+        item.anchorBeforeId = drag.targetId || null;
+        saveState();
+      }
       state.dragMoved = true;
       window.setTimeout(() => {
         state.dragMoved = false;
       }, 80);
-      renderTrip();
+      if (valid) {
+        renderTrip();
+      }
     }
   }
   state.dragging = null;
@@ -2525,6 +2743,12 @@ function syncTripFormFromDom() {
   if (endInput) {
     state.tripForm.endDate = endInput.value;
   }
+  document.querySelectorAll("[data-member-name]").forEach((input) => {
+    const member = state.tripForm.members.find((entry) => entry.id === input.dataset.memberName);
+    if (member) {
+      member.name = input.value.trim();
+    }
+  });
 }
 
 function addTripFormMember() {
@@ -2567,6 +2791,13 @@ function saveTripForm() {
     toast("请至少添加一位成员");
     return;
   }
+  if (form.members.some((member) => !member.name.trim())) {
+    toast("成员姓名不能为空");
+    return;
+  }
+  form.members.forEach((member) => {
+    member.name = member.name.trim();
+  });
 
   if (form.editingTripId) {
     const trip = state.trips.find((entry) => entry.id === form.editingTripId);
