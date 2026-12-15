@@ -30,7 +30,8 @@ const ICONS = {
   bed: '<path d="M3 7v11M3 13h18v5M7 11V7h10v4M7 11h10"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-4-4-8 8"/>',
-  grip: '<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>'
+  grip: '<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>',
+  info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>'
 };
 
 const state = {
@@ -49,6 +50,8 @@ const state = {
   expandedSettlementPairKey: null,
   expandedItemId: null,
   tripForm: null,
+  modeInfoOpen: false,
+  memberModal: null,
   detailDeleteConfirm: null,
   dayTabsScrollLeft: 0,
   centerActiveDay: false,
@@ -564,6 +567,65 @@ function isDragTargetValid(trip, dayIndex, movedItem, targetId) {
   return true;
 }
 
+function renderMemberRow(member, index, options) {
+  const { context, referenced = false, deleteAction } = options;
+  return `
+    <div class="member-row">
+      <span class="avatar" style="background:${memberColor(index)}">${escapeHtml(member.name.slice(0, 1))}</span>
+      <div class="name">
+        <span class="member-name">${escapeHtml(member.name)}</span>
+        <div class="muted">${referenced ? "已有账单关联" : "未参与账单"}</div>
+      </div>
+      <button class="btn member-edit-btn" data-action="open-member-modal" data-context="${context}" data-mode="edit" data-member="${member.id}">编辑</button>
+      <button class="icon-btn" data-action="${deleteAction}" data-member="${member.id}" aria-label="删除成员">${icon("trash", 18)}</button>
+    </div>`;
+}
+
+function renderModeInfoModal() {
+  return `
+    <div class="modal-backdrop" data-action="close-mode-info">
+      <div class="modal-card mode-info-modal">
+        <div class="modal-head">
+          <h2>旅行模式说明</h2>
+          <button class="icon-btn" data-action="close-mode-info" aria-label="关闭">${icon("x", 20)}</button>
+        </div>
+        <div class="modal-divider"></div>
+        <div class="mode-description">
+          <p><strong>计划模式：</strong>新建费用默认未支付，适合出行前规划。</p>
+          <p><strong>记账模式：</strong>新建费用默认已支付，仍可手动改为未支付，适合旅行中或结束后记账。</p>
+          <p>记账模式只能从计划模式单向进入，切换后不能返回计划模式。</p>
+        </div>
+        <button class="btn primary block" style="margin-top:12px" data-action="close-mode-info">知道了</button>
+      </div>
+    </div>`;
+}
+
+function renderMemberModal() {
+  const modal = state.memberModal;
+  if (!modal) {
+    return "";
+  }
+  const editing = modal.mode === "edit";
+  return `
+    <div class="modal-backdrop" data-action="close-member-modal">
+      <div class="modal-card member-modal">
+        <div class="modal-head">
+          <h2>${editing ? "编辑成员" : "添加成员"}</h2>
+          <button class="icon-btn" data-action="close-member-modal" aria-label="关闭">${icon("x", 20)}</button>
+        </div>
+        <div class="modal-divider"></div>
+        <div class="form-block">
+          <label class="form-label" for="member-modal-name">成员姓名</label>
+          <input class="input" id="member-modal-name" maxlength="12" value="${escapeHtml(modal.name || "")}" placeholder="请输入成员姓名" />
+        </div>
+        <div class="row modal-actions">
+          <button class="btn ghost grow" data-action="close-member-modal">取消</button>
+          <button class="btn primary grow" data-action="save-member-modal">保存</button>
+        </div>
+      </div>
+    </div>`;
+}
+
 function renderTripForm() {
   const form = state.tripForm;
   if (!form) {
@@ -572,12 +634,14 @@ function renderTripForm() {
     return;
   }
   const editing = Boolean(form.editingTripId);
-  const memberRows = form.members.map((member, index) => `
-    <div class="draft-member-row">
-      <span class="avatar" style="background:${memberColor(index)}">${escapeHtml(member.name.slice(0, 1))}</span>
-      <input class="input member-name-input grow" data-member-name="${member.id}" maxlength="12" value="${escapeHtml(member.name)}" />
-      <button class="icon-btn" data-action="remove-trip-member" data-member="${member.id}" aria-label="删除成员">${icon("trash", 17)}</button>
-    </div>`).join("");
+  const editingTrip = editing ? state.trips.find((trip) => trip.id === form.editingTripId) : null;
+  const memberRows = form.members.map((member, index) =>
+    renderMemberRow(member, index, {
+      context: "tripForm",
+      referenced: Boolean(editingTrip && isMemberReferenced(editingTrip, member.id)),
+      deleteAction: "remove-trip-member"
+    })
+  ).join("");
   const modeButtons = form.mode === "record"
     ? `<button class="chip active" data-mode="record">记账模式</button><button class="chip" data-mode="plan">计划模式</button>`
     : `<button class="chip active" data-mode="plan">计划模式</button><button class="chip" data-mode="record">记账模式</button>`;
@@ -609,25 +673,29 @@ function renderTripForm() {
           </div>
         </div>
         <div class="form-block">
-          <label class="form-label">旅行模式</label>
-          ${modeSelector}
-          <div class="mode-description">
-            <p><strong>计划模式：</strong>新建费用默认未支付，适合出行前规划。</p>
-            <p><strong>记账模式：</strong>新建费用默认已支付，仍可手动改为未支付，适合旅行中或结束后记账。</p>
-            <p>记账模式只能从计划模式单向进入，切换后不能返回计划模式。</p>
+          <div class="form-label-row">
+            <label class="form-label">旅行模式</label>
+            <button class="icon-btn info-btn" data-action="open-mode-info" aria-label="旅行模式说明" title="旅行模式说明">${icon("info", 18)}</button>
           </div>
+          ${modeSelector}
         </div>
         <div class="form-block">
           <label class="form-label">成员</label>
-          <div class="draft-member-list">${memberRows || `<div class="muted">还没有成员</div>`}</div>
-          <div class="row">
-            <input class="input grow" id="trip-form-member-input" maxlength="12" placeholder="输入成员姓名" />
-            <button class="btn" data-action="add-trip-member">${icon("plus", 16)} 添加成员</button>
-          </div>
+          <div class="member-list">${memberRows || `<div class="muted">还没有成员</div>`}</div>
+          <button class="btn block" data-action="open-member-modal" data-context="tripForm" data-mode="add">${icon("plus", 17)} 添加成员</button>
         </div>
         <button class="btn primary block" data-action="save-trip-form">${editing ? "保存修改" : "完成创建"}</button>
       </main>
+      ${state.modeInfoOpen ? renderModeInfoModal() : ""}
+      ${state.memberModal ? renderMemberModal() : ""}
     </div>`;
+  if (state.memberModal) {
+    requestAnimationFrame(() => {
+      const input = document.getElementById("member-modal-name");
+      input?.focus();
+      input?.select();
+    });
+  }
 }
 
 function renderTrip(preserveScroll = false) {
@@ -1011,8 +1079,16 @@ function renderInlineTimePicker() {
     </div>`;
 }
 
-function centerTimeOption(column, value, smooth = false) {
-  const option = column.querySelector(`.time-option[data-copy="1"][data-value="${value}"]`);
+function timeColumnValue(column) {
+  if (!state.timePicker) {
+    return 0;
+  }
+  const [hour, minute] = state.timePicker.value.split(":").map(Number);
+  return column.dataset.timeColumn === "hour" ? hour : minute;
+}
+
+function centerTimeOption(column, value, smooth = false, copy = 1, recenter = false) {
+  const option = column.querySelector(`.time-option[data-copy="${copy}"][data-value="${value}"]`);
   if (!option) {
     return;
   }
@@ -1020,7 +1096,35 @@ function centerTimeOption(column, value, smooth = false) {
   const optionRect = option.getBoundingClientRect();
   const targetTop = column.scrollTop + optionRect.top - columnRect.top -
     (column.clientHeight - optionRect.height) / 2;
+  column._programmaticScroll = true;
+  column.dataset.wheelCopy = String(copy);
+  clearTimeout(column._timeRecenterTimer);
   column.scrollTo({ top: Math.max(0, targetTop), behavior: smooth ? "smooth" : "auto" });
+  if (recenter) {
+    column._timeRecenterTimer = window.setTimeout(() => recenterTimeColumn(column), 340);
+  } else {
+    window.requestAnimationFrame(() => {
+      column._programmaticScroll = false;
+    });
+  }
+}
+
+function recenterTimeColumn(column) {
+  clearTimeout(column._timeRecenterTimer);
+  if (!column?.isConnected || !state.timePicker) {
+    return;
+  }
+  const value = timeColumnValue(column);
+  const option = column.querySelector(`.time-option[data-copy="1"][data-value="${value}"]`);
+  if (option) {
+    const columnRect = column.getBoundingClientRect();
+    const optionRect = option.getBoundingClientRect();
+    const targetTop = column.scrollTop + optionRect.top - columnRect.top -
+      (column.clientHeight - optionRect.height) / 2;
+    column.scrollTop = Math.max(0, targetTop);
+  }
+  column.dataset.wheelCopy = "1";
+  column._programmaticScroll = false;
 }
 
 function setTimePickerColumnValue(column, value) {
@@ -1042,20 +1146,38 @@ function stepTimeColumn(column, direction) {
     return;
   }
   let [hour, minute] = state.timePicker.value.split(":").map(Number);
+  const currentCopy = Number(column.dataset.wheelCopy || "1");
+  let targetCopy = currentCopy;
   if (column.dataset.timeColumn === "hour") {
+    if (direction > 0 && hour === 23) {
+      targetCopy += 1;
+    } else if (direction < 0 && hour === 0) {
+      targetCopy -= 1;
+    }
     hour = (hour + direction + 24) % 24;
+    if (targetCopy < 0 || targetCopy > 2) {
+      targetCopy = 1;
+    }
     setTimePickerColumnValue(column, hour);
-    centerTimeOption(column, hour, true);
+    centerTimeOption(column, hour, true, targetCopy, true);
   } else {
+    if (direction > 0 && minute === 55) {
+      targetCopy += 1;
+    } else if (direction < 0 && minute === 0) {
+      targetCopy -= 1;
+    }
     const index = minute / 5;
     minute = ((index + direction + 12) % 12) * 5;
+    if (targetCopy < 0 || targetCopy > 2) {
+      targetCopy = 1;
+    }
     setTimePickerColumnValue(column, minute);
-    centerTimeOption(column, minute, true);
+    centerTimeOption(column, minute, true, targetCopy, true);
   }
 }
 
 function syncTimeColumnFromScroll(column) {
-  if (!state.timePicker) {
+  if (!state.timePicker || column._programmaticScroll) {
     return;
   }
   const options = Array.from(column.querySelectorAll(".time-option"));
@@ -1080,8 +1202,15 @@ function syncTimeColumnFromScroll(column) {
   if (copy !== 1) {
     const target = column.querySelector(`.time-option[data-copy="1"][data-value="${value}"]`);
     if (target) {
+      column._programmaticScroll = true;
       column.scrollTop += target.getBoundingClientRect().top - nearest.getBoundingClientRect().top;
+      column.dataset.wheelCopy = "1";
+      window.requestAnimationFrame(() => {
+        column._programmaticScroll = false;
+      });
     }
+  } else {
+    column.dataset.wheelCopy = "1";
   }
 }
 
@@ -1724,19 +1853,11 @@ function fromDatetimeLocal(value) {
 function renderMembers() {
   const trip = currentTrip();
   const rows = trip.members
-    .map((member, index) => {
-      const referenced = isMemberReferenced(trip, member.id);
-      return `
-        <div class="member-row">
-          <span class="avatar" style="background:${memberColor(index)}">${escapeHtml(member.name.slice(0, 1))}</span>
-          <div class="name">
-            ${escapeHtml(member.name)}
-            <div class="muted">${referenced ? "已有账单关联" : "未参与账单"}</div>
-          </div>
-          <button class="btn" data-action="rename-member" data-member="${member.id}">改名</button>
-          <button class="icon-btn" data-action="delete-member" data-member="${member.id}" aria-label="删除成员">${icon("trash", 18)}</button>
-        </div>`;
-    })
+    .map((member, index) => renderMemberRow(member, index, {
+      context: "members",
+      referenced: isMemberReferenced(trip, member.id),
+      deleteAction: "delete-member"
+    }))
     .join("");
 
   $app.innerHTML = `
@@ -1744,12 +1865,17 @@ function renderMembers() {
       <div class="topbar"><button class="icon-btn" data-action="back-trip" aria-label="返回">${icon("back", 22)}</button><h1>成员</h1></div>
       <main class="page">
         <div class="form-block">${rows}</div>
-        <div class="form-block row">
-          <input class="input grow" id="new-member-name" maxlength="12" placeholder="新成员名字" />
-          <button class="btn primary" data-action="add-member">${icon("plus", 17)} 添加</button>
-        </div>
+        <button class="btn primary block" data-action="open-member-modal" data-context="members" data-mode="add">${icon("plus", 17)} 添加成员</button>
       </main>
+      ${state.memberModal ? renderMemberModal() : ""}
     </div>`;
+  if (state.memberModal) {
+    requestAnimationFrame(() => {
+      const input = document.getElementById("member-modal-name");
+      input?.focus();
+      input?.select();
+    });
+  }
 }
 
 function isMemberReferenced(trip, memberId) {
@@ -2155,14 +2281,38 @@ $app.addEventListener("click", (event) => {
       state.tripForm.mode = target.dataset.mode === "record" ? "record" : "plan";
       renderTripForm();
     }
-  } else if (action === "add-trip-member") {
-    addTripFormMember();
+  } else if (action === "open-mode-info") {
+    if (state.tripForm) {
+      syncTripFormFromDom();
+      state.memberModal = null;
+      state.modeInfoOpen = true;
+      renderTripForm();
+    }
+  } else if (action === "close-mode-info") {
+    const isBackdrop = target.classList.contains("modal-backdrop");
+    if (isBackdrop && event.target !== target) {
+      return;
+    }
+    state.modeInfoOpen = false;
+    renderTripForm();
+  } else if (action === "open-member-modal") {
+    openMemberModal(target.dataset.context, target.dataset.mode, target.dataset.member || null);
+  } else if (action === "close-member-modal") {
+    const isBackdrop = target.classList.contains("modal-backdrop");
+    if (isBackdrop && event.target !== target) {
+      return;
+    }
+    closeMemberModal();
+  } else if (action === "save-member-modal") {
+    saveMemberModal();
   } else if (action === "remove-trip-member") {
     removeTripFormMember(target.dataset.member);
   } else if (action === "save-trip-form") {
     saveTripForm();
   } else if (action === "cancel-trip-form") {
     state.tripForm = null;
+    state.modeInfoOpen = false;
+    state.memberModal = null;
     state.view = state.activeTripId ? "trip" : "list";
     render();
   } else if (action === "edit-trip") {
@@ -2197,6 +2347,8 @@ $app.addEventListener("click", (event) => {
     state.centerActiveDay = true;
     render();
   } else if (action === "open-members") {
+    state.memberModal = null;
+    state.modeInfoOpen = false;
     state.view = "members";
     render();
   } else if (action === "open-settlement") {
@@ -2379,14 +2531,14 @@ $app.addEventListener("click", (event) => {
     if (state.timePicker && column) {
       const value = Number(target.dataset.value);
       setTimePickerColumnValue(column, value);
-      centerTimeOption(column, value, true);
+      centerTimeOption(column, value, true, Number(target.dataset.copy || "1"), true);
     }
   } else if (action === "set-time-minute") {
     const column = target.closest(".time-column");
     if (state.timePicker && column) {
       const value = Number(target.dataset.value);
       setTimePickerColumnValue(column, value);
-      centerTimeOption(column, value, true);
+      centerTimeOption(column, value, true, Number(target.dataset.copy || "1"), true);
     }
   } else if (action === "clear-time") {
     if (state.timePicker) {
@@ -2515,10 +2667,6 @@ $app.addEventListener("click", (event) => {
     render();
   } else if (action === "undo-transfer") {
     undoTransfer(Number(target.dataset.index));
-  } else if (action === "add-member") {
-    addMember();
-  } else if (action === "rename-member") {
-    renameMember(target.dataset.member);
   } else if (action === "set-self") {
     trip.currentMemberId = target.dataset.member;
     saveState();
@@ -2829,6 +2977,8 @@ function onItemDragCancel() {
 }
 
 function openTripForm(tripId = null) {
+  state.modeInfoOpen = false;
+  state.memberModal = null;
   if (tripId) {
     const trip = state.trips.find((entry) => entry.id === tripId);
     if (!trip) {
@@ -2873,24 +3023,91 @@ function syncTripFormFromDom() {
   if (endInput) {
     state.tripForm.endDate = endInput.value;
   }
-  document.querySelectorAll("[data-member-name]").forEach((input) => {
-    const member = state.tripForm.members.find((entry) => entry.id === input.dataset.memberName);
-    if (member) {
-      member.name = input.value.trim();
-    }
-  });
 }
 
-function addTripFormMember() {
-  syncTripFormFromDom();
-  const input = document.getElementById("trip-form-member-input");
-  const name = input?.value.trim();
-  if (!name) {
-    toast("请输入成员姓名");
+function openMemberModal(context, mode, memberId) {
+  const modalContext = context === "tripForm" ? "tripForm" : "members";
+  if (modalContext === "tripForm") {
+    if (!state.tripForm) {
+      return;
+    }
+    syncTripFormFromDom();
+  } else if (!currentTrip()) {
     return;
   }
-  state.tripForm.members.push({ id: uid(), name, isSelf: false });
-  renderTripForm();
+  const members = modalContext === "tripForm" ? state.tripForm.members : currentTrip().members;
+  const member = memberId ? members.find((entry) => entry.id === memberId) : null;
+  state.modeInfoOpen = false;
+  state.memberModal = {
+    context: modalContext,
+    mode: member ? "edit" : "add",
+    memberId: member?.id || null,
+    name: member?.name || ""
+  };
+  if (modalContext === "tripForm") {
+    renderTripForm();
+  } else {
+    renderMembers();
+  }
+}
+
+function closeMemberModal() {
+  const context = state.memberModal?.context;
+  state.memberModal = null;
+  if (context === "tripForm") {
+    renderTripForm();
+  } else {
+    renderMembers();
+  }
+}
+
+function saveMemberModal() {
+  const modal = state.memberModal;
+  if (!modal) {
+    return;
+  }
+  const input = document.getElementById("member-modal-name");
+  const name = (input?.value ?? modal.name ?? "").trim();
+  if (!name) {
+    toast("请输入成员姓名");
+    input?.focus();
+    return;
+  }
+
+  if (modal.context === "tripForm") {
+    if (!state.tripForm) {
+      return;
+    }
+    if (modal.mode === "edit") {
+      const member = state.tripForm.members.find((entry) => entry.id === modal.memberId);
+      if (!member) {
+        return;
+      }
+      member.name = name;
+    } else {
+      state.tripForm.members.push({ id: uid(), name, isSelf: false });
+    }
+    state.memberModal = null;
+    renderTripForm();
+    return;
+  }
+
+  const trip = currentTrip();
+  if (!trip) {
+    return;
+  }
+  if (modal.mode === "edit") {
+    const member = memberById(trip, modal.memberId);
+    if (!member) {
+      return;
+    }
+    member.name = name;
+  } else {
+    trip.members.push({ id: uid(), name, isSelf: false });
+  }
+  saveState();
+  state.memberModal = null;
+  renderMembers();
 }
 
 function removeTripFormMember(memberId) {
@@ -2946,6 +3163,8 @@ function saveTripForm() {
     state.activeDay = Math.min(state.activeDay, newDays - 1);
     saveState();
     state.tripForm = null;
+    state.modeInfoOpen = false;
+    state.memberModal = null;
     state.view = "trip";
     render();
     return;
@@ -2968,37 +3187,14 @@ function saveTripForm() {
   state.dayTabsScrollLeft = 0;
   saveState();
   state.tripForm = null;
+  state.modeInfoOpen = false;
+  state.memberModal = null;
   state.view = "trip";
   render();
 }
 
 function createTrip() {
   saveTripForm();
-}
-
-function addMember() {
-  const input = document.getElementById("new-member-name");
-  const name = input.value.trim();
-  if (!name) {
-    toast("请填写成员名字");
-    return;
-  }
-  currentTrip().members.push({ id: uid(), name, isSelf: false });
-  saveState();
-  renderMembers();
-}
-
-function renameMember(memberId) {
-  const member = memberById(currentTrip(), memberId);
-  if (!member) {
-    return;
-  }
-  const name = window.prompt("新名字", member.name);
-  if (name && name.trim()) {
-    member.name = name.trim();
-    saveState();
-    renderMembers();
-  }
 }
 
 function deleteMember(memberId) {

@@ -343,6 +343,23 @@ button {
   font-weight: 700;
 }
 
+.form-label-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 8px;
+}
+
+.form-label-row .form-label {
+  margin-bottom: 0;
+}
+
+.info-btn {
+  width: 24px;
+  height: 24px;
+  color: var(--muted);
+}
+
 .input,
 .select,
 .textarea {
@@ -467,7 +484,21 @@ button {
 
 .member-row .name {
   flex: 1;
+  min-width: 0;
   font-weight: 700;
+}
+
+.member-row .member-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.member-edit-btn {
+  min-height: 34px;
+  padding: 5px 11px;
+  font-size: 13px;
 }
 
 .member-row .muted {
@@ -1182,21 +1213,12 @@ summary {
   margin: 4px 0;
 }
 
-.draft-member-list {
+.member-list {
   margin-bottom: 10px;
 }
 
-.draft-member-row {
-  display: flex;
-  align-items: center;
+.modal-actions {
   gap: 8px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.draft-member-row .grow {
-  flex: 1;
-  font-weight: 600;
 }
 
 .mode-locked {
