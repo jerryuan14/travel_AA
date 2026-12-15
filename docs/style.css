@@ -580,12 +580,14 @@ button {
 }
 
 .time-column {
+  position: relative;
   max-height: 300px;
   overflow-y: auto;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--surface);
   padding: 6px;
+  scroll-snap-type: y mandatory;
 }
 
 .time-option {
@@ -598,6 +600,7 @@ button {
   border-radius: var(--radius);
   background: transparent;
   cursor: pointer;
+  scroll-snap-align: center;
 }
 
 .time-option.active {
@@ -1451,7 +1454,7 @@ summary {
 
 .bill-table-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) 96px 92px;
   gap: 8px;
   align-items: center;
   padding: 8px 2px;
@@ -1472,6 +1475,11 @@ summary {
 
 .bill-payer {
   color: var(--muted);
+  text-align: center;
+  justify-self: stretch;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 

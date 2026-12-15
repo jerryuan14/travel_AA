@@ -50,6 +50,8 @@ const state = {
   expandedItemId: null,
   tripForm: null,
   detailDeleteConfirm: null,
+  dayTabsScrollLeft: 0,
+  centerActiveDay: false,
   itemInsertContext: null,
   dragging: null,
   dragMoved: false,
@@ -88,6 +90,13 @@ function loadState() {
       state.trips.forEach((trip) => {
         trip.mode = trip.mode === "record" ? "record" : "plan";
         trip.completedTransfers = Array.isArray(trip.completedTransfers) ? trip.completedTransfers : [];
+        (trip.items || []).forEach((item) => {
+          (item.expenses || []).forEach((expense) => {
+            if (expense.amountMode !== "perPerson") {
+              expense.amountMode = "total";
+            }
+          });
+        });
       });
     }
   } catch (error) {
@@ -283,7 +292,7 @@ function newExpense(trip, category) {
     id: uid(),
     subName: "",
     amountCents: 0,
-    amountMode: null,
+    amountMode: "total",
     participantIds: trip.members.map((member) => member.id),
     payerId: null,
     status: trip.mode === "record" ? "paid" : "unpaid",
@@ -433,15 +442,14 @@ function orderItemsForDay(trip, dayIndex) {
 }
 
 function orderDayItems(dayItems) {
-  const isAutoTimed = (item) => itemKnownTimes(item).length > 0 && !item.manualOrder;
-  const autoTimed = dayItems
-    .filter(isAutoTimed)
+  const timed = dayItems
+    .filter((item) => itemKnownTimes(item).length > 0)
     .slice()
     .sort((a, b) => itemReferenceTime(a).localeCompare(itemReferenceTime(b)));
-  const manualItems = dayItems.filter((item) => !isAutoTimed(item));
-  const ordered = autoTimed.slice();
+  const untimed = dayItems.filter((item) => itemKnownTimes(item).length === 0);
+  const ordered = timed.slice();
 
-  for (const item of manualItems) {
+  for (const item of untimed) {
     if (item.anchorBeforeId) {
       const anchorIndex = ordered.findIndex((entry) => entry.id === item.anchorBeforeId);
       if (anchorIndex >= 0) {
@@ -677,7 +685,16 @@ function renderTrip(preserveScroll = false) {
   if (preserveScroll) {
     requestAnimationFrame(() => window.scrollTo(0, scrollY));
   }
-  requestAnimationFrame(() => scrollActiveDayIntoView(true));
+  const dayTabsElement = document.querySelector(".day-tabs");
+  if (dayTabsElement) {
+    dayTabsElement.style.scrollBehavior = "auto";
+    dayTabsElement.scrollLeft = state.dayTabsScrollLeft;
+    dayTabsElement.style.scrollBehavior = "";
+  }
+  if (state.centerActiveDay) {
+    state.centerActiveDay = false;
+    requestAnimationFrame(() => scrollActiveDayIntoView(true));
+  }
 }
 
 function renderItemCard(trip, item) {
@@ -734,7 +751,7 @@ function renderItemCard(trip, item) {
         ${noteImages ? `<div class="thumb-row">${noteImages}</div>` : ""}
       </div>`
     : "";
-  const canDrag = !itemHasCompleteTime(item);
+  const canDrag = !itemHasTime(item);
 
   return `
     <article class="item-card timeline-card ${itemHasTime(item) ? "" : "draggable-item"}" data-action="toggle-item-detail" data-item-id="${item.id}">
@@ -895,11 +912,10 @@ function renderItemForm(preserveScroll = false) {
     </div>`;
   if (state.timePicker) {
     requestAnimationFrame(() => {
+      const [hour, minute] = state.timePicker.value.split(":").map(Number);
       document.querySelectorAll(".inline-time-picker .time-column").forEach((column) => {
-        const active = column.querySelector(".time-option.active");
-        if (active) {
-          column.scrollTop = Math.max(0, active.offsetTop - column.clientHeight / 2);
-        }
+        const value = column.dataset.timeColumn === "hour" ? hour : minute;
+        centerTimeOption(column, value, false);
       });
       if (state.timePicker.showManual) {
         document.getElementById("time-manual")?.focus({ preventScroll: true });
@@ -970,17 +986,22 @@ function renderExpenseEditor(trip, draft, expense, index, isPlay) {
 function renderInlineTimePicker() {
   const picker = state.timePicker;
   const [hour, minute] = (picker.value || "08:00").split(":").map(Number);
-  const hourOptions = Array.from({ length: 24 }, (_, value) => `
-    <button class="time-option ${value === hour ? "active" : ""}" data-action="set-time-hour" data-value="${value}">${String(value).padStart(2, "0")}</button>`).join("");
-  const minuteOptions = Array.from({ length: 12 }, (_, index) => {
-    const value = index * 5;
-    return `<button class="time-option ${value === minute ? "active" : ""}" data-action="set-time-minute" data-value="${value}">${String(value).padStart(2, "0")}</button>`;
-  }).join("");
+  const buildOptions = (values, selected, action) => {
+    let html = "";
+    for (let copy = 0; copy < 3; copy++) {
+      for (const value of values) {
+        html += `<button class="time-option ${value === selected ? "active" : ""}" data-action="${action}" data-value="${value}" data-copy="${copy}">${String(value).padStart(2, "0")}</button>`;
+      }
+    }
+    return html;
+  };
+  const hourOptions = buildOptions(Array.from({ length: 24 }, (_, value) => value), hour, "set-time-hour");
+  const minuteOptions = buildOptions(Array.from({ length: 12 }, (_, index) => index * 5), minute, "set-time-minute");
   return `
     <div class="inline-time-picker">
       <div class="time-picker">
-        <div class="time-column">${hourOptions}</div>
-        <div class="time-column">${minuteOptions}</div>
+        <div class="time-column" data-time-column="hour">${hourOptions}</div>
+        <div class="time-column" data-time-column="minute">${minuteOptions}</div>
       </div>
       ${picker.showManual ? `<input class="input" id="time-manual" value="${escapeHtml(picker.manual || "")}" placeholder="手动输入，例如 08:03" />` : ""}
       <div class="row">
@@ -988,6 +1009,80 @@ function renderInlineTimePicker() {
         <button class="btn primary grow" data-action="confirm-time">完成</button>
       </div>
     </div>`;
+}
+
+function centerTimeOption(column, value, smooth = false) {
+  const option = column.querySelector(`.time-option[data-copy="1"][data-value="${value}"]`);
+  if (!option) {
+    return;
+  }
+  const columnRect = column.getBoundingClientRect();
+  const optionRect = option.getBoundingClientRect();
+  const targetTop = column.scrollTop + optionRect.top - columnRect.top -
+    (column.clientHeight - optionRect.height) / 2;
+  column.scrollTo({ top: Math.max(0, targetTop), behavior: smooth ? "smooth" : "auto" });
+}
+
+function setTimePickerColumnValue(column, value) {
+  if (!state.timePicker) {
+    return;
+  }
+  const [hour, minute] = state.timePicker.value.split(":").map(Number);
+  if (column.dataset.timeColumn === "hour") {
+    state.timePicker.value = `${String(value).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+  } else {
+    state.timePicker.value = `${String(hour).padStart(2, "0")}:${String(value).padStart(2, "0")}`;
+  }
+  state.timePicker.manual = "";
+  updateTimePickerActive();
+}
+
+function stepTimeColumn(column, direction) {
+  if (!state.timePicker) {
+    return;
+  }
+  let [hour, minute] = state.timePicker.value.split(":").map(Number);
+  if (column.dataset.timeColumn === "hour") {
+    hour = (hour + direction + 24) % 24;
+    setTimePickerColumnValue(column, hour);
+    centerTimeOption(column, hour, true);
+  } else {
+    const index = minute / 5;
+    minute = ((index + direction + 12) % 12) * 5;
+    setTimePickerColumnValue(column, minute);
+    centerTimeOption(column, minute, true);
+  }
+}
+
+function syncTimeColumnFromScroll(column) {
+  if (!state.timePicker) {
+    return;
+  }
+  const options = Array.from(column.querySelectorAll(".time-option"));
+  const columnRect = column.getBoundingClientRect();
+  const centerY = columnRect.top + columnRect.height / 2;
+  let nearest = null;
+  let nearestDistance = Infinity;
+  for (const option of options) {
+    const rect = option.getBoundingClientRect();
+    const distance = Math.abs(rect.top + rect.height / 2 - centerY);
+    if (distance < nearestDistance) {
+      nearestDistance = distance;
+      nearest = option;
+    }
+  }
+  if (!nearest) {
+    return;
+  }
+  const value = Number(nearest.dataset.value);
+  const copy = Number(nearest.dataset.copy);
+  setTimePickerColumnValue(column, value);
+  if (copy !== 1) {
+    const target = column.querySelector(`.time-option[data-copy="1"][data-value="${value}"]`);
+    if (target) {
+      column.scrollTop += target.getBoundingClientRect().top - nearest.getBoundingClientRect().top;
+    }
+  }
 }
 
 function renderDetailDeleteModal() {
@@ -1786,10 +1881,6 @@ function saveDraftItem() {
     return;
   }
   for (const expense of draft.expenses) {
-    if (expense.amountCents > 0 && !expense.amountMode) {
-      toast("请选择计价方式");
-      return;
-    }
     if (expense.amountCents > 0 && !expense.status) {
       toast("请选择支付状态");
       return;
@@ -1808,6 +1899,9 @@ function saveDraftItem() {
     draft.expenses = draft.expenses.slice(0, 1);
   }
   for (const expense of draft.expenses) {
+    if (expense.amountMode !== "perPerson") {
+      expense.amountMode = "total";
+    }
     if (!expense.subName) {
       expense.subName = category.id === "play" ? "" : category.name;
     }
@@ -2083,6 +2177,8 @@ $app.addEventListener("click", (event) => {
   } else if (action === "open-trip") {
     state.activeTripId = target.dataset.tripId;
     state.activeDay = 0;
+    state.dayTabsScrollLeft = 0;
+    state.centerActiveDay = false;
     state.view = "trip";
     render();
   } else if (action === "delete-trip") {
@@ -2095,7 +2191,10 @@ $app.addEventListener("click", (event) => {
       render();
     }
   } else if (action === "set-day") {
+    const tabsElement = document.querySelector(".day-tabs");
+    state.dayTabsScrollLeft = tabsElement?.scrollLeft || 0;
     state.activeDay = Number(target.dataset.day);
+    state.centerActiveDay = true;
     render();
   } else if (action === "open-members") {
     state.view = "members";
@@ -2276,16 +2375,18 @@ $app.addEventListener("click", (event) => {
       openTimePicker(target.dataset.mode, false);
     }
   } else if (action === "set-time-hour") {
-    if (state.timePicker) {
-      state.timePicker.value = `${String(Number(target.dataset.value)).padStart(2, "0")}:${String(state.timePicker.value.split(":")[1] || "0").padStart(2, "0")}`;
-      state.timePicker.manual = "";
-      updateTimePickerActive();
+    const column = target.closest(".time-column");
+    if (state.timePicker && column) {
+      const value = Number(target.dataset.value);
+      setTimePickerColumnValue(column, value);
+      centerTimeOption(column, value, true);
     }
   } else if (action === "set-time-minute") {
-    if (state.timePicker) {
-      state.timePicker.value = `${String(state.timePicker.value.split(":")[0] || "0").padStart(2, "0")}:${String(Number(target.dataset.value)).padStart(2, "0")}`;
-      state.timePicker.manual = "";
-      updateTimePickerActive();
+    const column = target.closest(".time-column");
+    if (state.timePicker && column) {
+      const value = Number(target.dataset.value);
+      setTimePickerColumnValue(column, value);
+      centerTimeOption(column, value, true);
     }
   } else if (action === "clear-time") {
     if (state.timePicker) {
@@ -2440,6 +2541,45 @@ $app.addEventListener("wheel", (event) => {
     tabs.scrollLeft += event.deltaY;
   }
 }, { passive: false });
+
+$app.addEventListener("wheel", (event) => {
+  const column = event.target.closest(".inline-time-picker .time-column");
+  if (!column || !state.timePicker) {
+    return;
+  }
+  event.preventDefault();
+  if (Math.abs(event.deltaY) < 1) {
+    return;
+  }
+  stepTimeColumn(column, event.deltaY > 0 ? 1 : -1);
+}, { passive: false });
+
+$app.addEventListener("scroll", (event) => {
+  if (event.target?.classList?.contains("day-tabs")) {
+    state.dayTabsScrollLeft = event.target.scrollLeft;
+  } else if (event.target?.classList?.contains("time-column") &&
+    event.target.closest(".inline-time-picker")) {
+    clearTimeout(event.target._timeScrollTimer);
+    event.target._timeScrollTimer = window.setTimeout(() => {
+      syncTimeColumnFromScroll(event.target);
+    }, 80);
+  }
+}, true);
+
+document.addEventListener("pointerdown", (event) => {
+  if (!state.timePicker) {
+    return;
+  }
+  if (event.target.closest(".inline-time-picker") || event.target.closest(".time-button")) {
+    return;
+  }
+  state.timePicker = null;
+  window.setTimeout(() => {
+    if (!state.timePicker && document.querySelector(".inline-time-picker")) {
+      renderItemForm(true);
+    }
+  }, 0);
+}, true);
 
 $app.addEventListener("change", (event) => {
   const field = event.target.dataset.field;
@@ -2604,7 +2744,7 @@ $app.addEventListener("pointerdown", (event) => {
   const itemId = handle.dataset.itemId;
   const card = handle.closest(".item-card");
   const item = currentTrip()?.items.find((entry) => entry.id === itemId);
-  if (!card || !item || itemHasCompleteTime(item)) {
+  if (!card || !item || itemHasTime(item)) {
     return;
   }
   event.preventDefault();
@@ -2644,12 +2784,9 @@ function onItemDragMove(event) {
   }
   cards.forEach((card) => card.classList.remove("drop-before"));
   const targetId = targetCard ? targetCard.dataset.itemId : null;
-  const trip = currentTrip();
-  const item = trip?.items.find((entry) => entry.id === drag.itemId);
-  const valid = Boolean(trip && item && isDragTargetValid(trip, state.activeDay, item, targetId));
-  drag.valid = valid;
   drag.targetId = targetId;
-  if (targetCard && valid) {
+  drag.valid = true;
+  if (targetCard) {
     targetCard.classList.add("drop-before");
   }
 }
@@ -2670,21 +2807,14 @@ function finishItemDrag(cancelled) {
     const trip = currentTrip();
     const item = trip.items.find((entry) => entry.id === drag.itemId);
     if (item) {
-      const valid = drag.valid && isDragTargetValid(trip, state.activeDay, item, drag.targetId);
-      if (!valid) {
-        toast("该位置与时间安排冲突");
-      } else {
-        item.manualOrder = true;
-        item.anchorBeforeId = drag.targetId || null;
-        saveState();
-      }
+      item.manualOrder = true;
+      item.anchorBeforeId = drag.targetId || null;
+      saveState();
       state.dragMoved = true;
       window.setTimeout(() => {
         state.dragMoved = false;
       }, 80);
-      if (valid) {
-        renderTrip();
-      }
+      renderTrip();
     }
   }
   state.dragging = null;
@@ -2835,6 +2965,7 @@ function saveTripForm() {
   state.trips.push(trip);
   state.activeTripId = trip.id;
   state.activeDay = 0;
+  state.dayTabsScrollLeft = 0;
   saveState();
   state.tripForm = null;
   state.view = "trip";
