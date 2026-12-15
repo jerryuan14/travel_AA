@@ -439,6 +439,10 @@ button {
   flex: 1;
 }
 
+.expense-delete-btn {
+  margin-top: 10px;
+}
+
 .row {
   display: flex;
   gap: 10px;
@@ -1239,6 +1243,10 @@ summary {
 
 .time-field > .input {
   width: 100%;
+}
+
+.time-manual-input {
+  text-align: center;
 }
 
 .inline-time-picker {

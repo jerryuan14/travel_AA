@@ -294,10 +294,11 @@ function newExpense(trip, category) {
   return {
     id: uid(),
     subName: "",
+    subNameRowHidden: false,
     amountCents: 0,
     amountMode: "total",
     participantIds: trip.members.map((member) => member.id),
-    payerId: null,
+    payerId: trip.members.length === 1 ? trip.members[0].id : null,
     status: trip.mode === "record" ? "paid" : "unpaid",
     details: []
   };
@@ -595,7 +596,7 @@ function renderModeInfoModal() {
           <p><strong>记账模式：</strong>新建费用默认已支付，仍可手动改为未支付，适合旅行中或结束后记账。</p>
           <p>记账模式只能从计划模式单向进入，切换后不能返回计划模式。</p>
         </div>
-        <button class="btn primary block" style="margin-top:12px" data-action="close-mode-info">知道了</button>
+        <button class="btn primary block" style="margin-top:12px" data-action="close-mode-info">确定</button>
       </div>
     </div>`;
 }
@@ -642,6 +643,7 @@ function renderTripForm() {
       deleteAction: "remove-trip-member"
     })
   ).join("");
+  const memberList = memberRows ? `<div class="member-list">${memberRows}</div>` : "";
   const modeButtons = form.mode === "record"
     ? `<button class="chip active" data-mode="record">记账模式</button><button class="chip" data-mode="plan">计划模式</button>`
     : `<button class="chip active" data-mode="plan">计划模式</button><button class="chip" data-mode="record">记账模式</button>`;
@@ -660,7 +662,7 @@ function renderTripForm() {
       <main class="page">
         <div class="form-block">
           <label class="form-label" for="trip-form-name">旅行名称</label>
-          <input class="input" id="trip-form-name" maxlength="30" value="${escapeHtml(form.name)}" placeholder="例如：南京三日游" />
+          <input class="input" id="trip-form-name" maxlength="30" value="${escapeHtml(form.name)}" />
         </div>
         <div class="form-block row">
           <div class="grow">
@@ -681,7 +683,7 @@ function renderTripForm() {
         </div>
         <div class="form-block">
           <label class="form-label">成员</label>
-          <div class="member-list">${memberRows || `<div class="muted">还没有成员</div>`}</div>
+          ${memberList}
           <button class="btn block" data-action="open-member-modal" data-context="tripForm" data-mode="add">${icon("plus", 17)} 添加成员</button>
         </div>
         <button class="btn primary block" data-action="save-trip-form">${editing ? "保存修改" : "完成创建"}</button>
@@ -769,6 +771,7 @@ function renderItemCard(trip, item) {
   const category = categoryById(item.categoryId);
   const paidState = itemPaidState(item);
   const expanded = state.expandedItemId === item.id;
+  const showMultiMember = trip.members.length > 1;
   const statusBadge = paidState === "paid"
     ? `<span class="badge">已支付</span>`
     : paidState === "partial"
@@ -805,8 +808,8 @@ function renderItemCard(trip, item) {
         <div class="expense-summary-row">
           ${showSubName ? `<span class="expense-subname">${escapeHtml(expense.subName.trim())}</span>` : ""}
           <span class="mini-avatar-stack">${avatars}</span>
-          <span class="expense-per-person">${escapeHtml(perPersonText)}</span>
-          <span class="expense-payer">${escapeHtml(payerText)}</span>
+          ${showMultiMember ? `<span class="expense-per-person">${escapeHtml(perPersonText)}</span>` : ""}
+          ${showMultiMember ? `<span class="expense-payer">${escapeHtml(payerText)}</span>` : ""}
           <span class="expense-total">${escapeHtml(amountText)}</span>
         </div>`;
       return summary + (expanded ? renderExpenseDetailsOnly(expense) : "");
@@ -902,6 +905,21 @@ function scrollActiveDayIntoView(smooth = true) {
   });
 }
 
+function renderTimeField(draft, mode, label) {
+  const activePicker = state.timePicker?.mode === mode;
+  const timeValue = mode === "start" ? draft.startTime : draft.endTime;
+  const manual = Boolean(activePicker && state.timePicker.showManual);
+  const control = manual
+    ? `<input class="input time-button time-manual-input" id="time-manual" maxlength="5" inputmode="numeric" autocomplete="off" value="${escapeHtml(state.timePicker.manual || "")}" placeholder="未设置" aria-label="${label}" />`
+    : `<button class="input time-button" data-action="open-time-picker" data-mode="${mode}">${timeValue ? escapeHtml(timeValue) : "未设置"}</button>`;
+  return `
+    <div class="time-field">
+      <label class="form-label">${label}</label>
+      ${control}
+      ${activePicker ? renderInlineTimePicker() : ""}
+    </div>`;
+}
+
 function renderItemForm(preserveScroll = false) {
   const scrollY = window.scrollY;
   const trip = currentTrip();
@@ -949,16 +967,8 @@ function renderItemForm(preserveScroll = false) {
         </div>
         <div class="form-block">
           <div class="time-fields-row">
-            <div class="time-field">
-              <label class="form-label">开始时间</label>
-              <button class="input time-button" data-action="open-time-picker" data-mode="start">${draft.startTime ? escapeHtml(draft.startTime) : "未设置"}</button>
-              ${state.timePicker?.mode === "start" ? renderInlineTimePicker() : ""}
-            </div>
-            <div class="time-field">
-              <label class="form-label">结束时间</label>
-              <button class="input time-button" data-action="open-time-picker" data-mode="end">${draft.endTime ? escapeHtml(draft.endTime) : "未设置"}</button>
-              ${state.timePicker?.mode === "end" ? renderInlineTimePicker() : ""}
-            </div>
+            ${renderTimeField(draft, "start", "开始时间")}
+            ${renderTimeField(draft, "end", "结束时间")}
           </div>
         </div>
         <div class="form-block">
@@ -978,6 +988,13 @@ function renderItemForm(preserveScroll = false) {
       </main>
       ${state.detailDeleteConfirm ? renderDetailDeleteModal() : ""}
     </div>`;
+  if (state.timePicker?.showManual) {
+    const input = document.getElementById("time-manual");
+    input?.focus({ preventScroll: true });
+    if (input) {
+      input.setSelectionRange(input.value.length, input.value.length);
+    }
+  }
   if (state.timePicker) {
     requestAnimationFrame(() => {
       const [hour, minute] = state.timePicker.value.split(":").map(Number);
@@ -985,9 +1002,6 @@ function renderItemForm(preserveScroll = false) {
         const value = column.dataset.timeColumn === "hour" ? hour : minute;
         centerTimeOption(column, value, false);
       });
-      if (state.timePicker.showManual) {
-        document.getElementById("time-manual")?.focus({ preventScroll: true });
-      }
     });
   }
   if (preserveScroll) {
@@ -997,6 +1011,12 @@ function renderItemForm(preserveScroll = false) {
 
 function renderExpenseEditor(trip, draft, expense, index, isPlay) {
   const category = categoryById(draft.categoryId);
+  const expenseCount = draft.expenses.length;
+  const showPricingMode = trip.members.length > 1;
+  const showPayer = trip.members.length > 1;
+  const showSubNameRow = isPlay && (expenseCount >= 2 || !expense.subNameRowHidden);
+  const showSubNameHide = showSubNameRow && index === 0 && expenseCount === 1;
+  const showDeleteExpense = isPlay && expenseCount >= 2;
   const subPresets = category.subPresets.map((preset) => `
     <button class="chip" data-action="set-subname" data-expense="${index}" data-value="${escapeHtml(preset)}">${escapeHtml(preset)}</button>`).join("");
   const participants = trip.members
@@ -1022,22 +1042,22 @@ function renderExpenseEditor(trip, draft, expense, index, isPlay) {
 
   return `
     <section class="expense-editor" data-expense-editor="${index}">
-      ${isPlay ? `
+      ${showSubNameRow ? `
         <div class="expense-editor-head">
           <input class="input" data-field="subName" data-subname-input="${index}" data-expense="${index}" value="${escapeHtml(expense.subName)}" placeholder="子项目名称" />
-          <button class="icon-btn" data-action="remove-expense" data-expense="${index}" aria-label="删除子项目">${icon("x", 18)}</button>
+          ${showSubNameHide ? `<button class="icon-btn" data-action="hide-subname-row" data-expense="${index}" aria-label="删除子项目名称" title="删除子项目名称">${icon("x", 18)}</button>` : ""}
         </div>
         <div class="chip-row preset-row" id="sub-preset-${index}" style="margin-top:8px">${subPresets}</div>` : ""}
       <div class="form-row-line">
         <input class="input grow" data-field="amount" data-expense="${index}" inputmode="decimal" value="${expense.amountCents ? (expense.amountCents / 100).toFixed(2) : ""}" placeholder="0.00" />
         <span class="muted">元</span>
       </div>
-      <div class="form-row-line two-groups">
-        <div class="segmented">
+      <div class="form-row-line ${showPricingMode ? "two-groups" : ""}">
+        ${showPricingMode ? `<div class="segmented">
           <span class="group-label">计价</span>
           <button class="${expense.amountMode === "total" ? "active" : ""}" data-action="set-mode" data-expense="${index}" data-mode="total">总价</button>
           <button class="${expense.amountMode === "perPerson" ? "active" : ""}" data-action="set-mode" data-expense="${index}" data-mode="perPerson">人均</button>
-        </div>
+        </div>` : ""}
         <div class="segmented">
           <span class="group-label">状态</span>
           <button class="${expense.status === "paid" ? "active" : ""}" data-action="set-status" data-expense="${index}" data-status="paid">已支付</button>
@@ -1045,9 +1065,10 @@ function renderExpenseEditor(trip, draft, expense, index, isPlay) {
         </div>
       </div>
       <div class="member-form-row"><span class="form-inline-label">参与成员：</span><div class="participant-row">${participants}</div></div>
-      <div class="member-form-row"><span class="form-inline-label">付款成员：</span><div class="participant-row">${payerChips}</div></div>
+      ${showPayer ? `<div class="member-form-row"><span class="form-inline-label">付款成员：</span><div class="participant-row">${payerChips}</div></div>` : ""}
       <div class="detail-list">${details}</div>
       <button class="btn block" data-action="add-detail" data-expense="${index}">${icon("plus", 16)} 添加明细</button>
+      ${showDeleteExpense ? `<button class="btn danger block expense-delete-btn" data-action="remove-expense" data-expense="${index}">${icon("trash", 17)} 删除子项目</button>` : ""}
     </section>`;
 }
 
@@ -1071,7 +1092,6 @@ function renderInlineTimePicker() {
         <div class="time-column" data-time-column="hour">${hourOptions}</div>
         <div class="time-column" data-time-column="minute">${minuteOptions}</div>
       </div>
-      ${picker.showManual ? `<input class="input" id="time-manual" value="${escapeHtml(picker.manual || "")}" placeholder="手动输入，例如 08:03" />` : ""}
       <div class="row">
         <button class="btn ghost grow" data-action="clear-time">清除</button>
         <button class="btn primary grow" data-action="confirm-time">完成</button>
@@ -1138,6 +1158,10 @@ function setTimePickerColumnValue(column, value) {
     state.timePicker.value = `${String(hour).padStart(2, "0")}:${String(value).padStart(2, "0")}`;
   }
   state.timePicker.manual = "";
+  const manualInput = document.getElementById("time-manual");
+  if (manualInput) {
+    manualInput.value = state.timePicker.value;
+  }
   updateTimePickerActive();
 }
 
@@ -1961,6 +1985,14 @@ function openItemForm(itemId, dayIndex, context = {}) {
     draft = newItem(trip, dayIndex);
     draft.anchorBeforeId = context.beforeId || null;
   }
+  if (trip.members.length === 1) {
+    const soleMemberId = trip.members[0].id;
+    draft.expenses.forEach((expense) => {
+      if (!expense.payerId) {
+        expense.payerId = soleMemberId;
+      }
+    });
+  }
   state.itemInsertContext = context;
   state.draft = draft;
   state.detailDeleteConfirm = null;
@@ -2006,6 +2038,13 @@ function saveDraftItem() {
     toast("结束时间不能早于开始时间");
     return;
   }
+  if (trip.members.length === 1) {
+    draft.expenses.forEach((expense) => {
+      if (!expense.payerId) {
+        expense.payerId = trip.members[0].id;
+      }
+    });
+  }
   for (const expense of draft.expenses) {
     if (expense.amountCents > 0 && !expense.status) {
       toast("请选择支付状态");
@@ -2023,6 +2062,9 @@ function saveDraftItem() {
   const category = categoryById(draft.categoryId);
   if (category.id !== "play" && draft.expenses.length > 1) {
     draft.expenses = draft.expenses.slice(0, 1);
+  }
+  if (category.id === "play" && draft.expenses.length === 1 && draft.expenses[0].subNameRowHidden) {
+    draft.expenses[0].subName = "";
   }
   for (const expense of draft.expenses) {
     if (expense.amountMode !== "perPerson") {
@@ -2077,6 +2119,20 @@ function addExpense() {
   render();
 }
 
+function hideSubNameRow(index) {
+  const draft = state.draft;
+  if (!draft || index !== 0 || draft.expenses.length !== 1) {
+    return;
+  }
+  if (categoryById(draft.categoryId).id !== "play") {
+    return;
+  }
+  const expense = draft.expenses[0];
+  expense.subName = "";
+  expense.subNameRowHidden = true;
+  renderItemForm(true);
+}
+
 function removeExpense(index) {
   if (state.draft.expenses.length <= 1) {
     toast("至少保留一个费用项目");
@@ -2094,7 +2150,11 @@ function scheduleTimePicker(mode) {
 function openTimePicker(mode, showManual = false) {
   const draft = state.draft;
   let initial = "08:00";
-  if (state.itemInsertContext?.bottom) {
+  if (mode === "start" && draft.startTime) {
+    initial = draft.startTime;
+  } else if (mode === "end" && draft.endTime) {
+    initial = draft.endTime;
+  } else if (state.itemInsertContext?.bottom) {
     const trip = currentTrip();
     const timedItems = orderItemsForDay(trip, draft.dayIndex)
       .filter((item) => item.id !== draft.id && itemHasTime(item));
@@ -2111,10 +2171,6 @@ function openTimePicker(mode, showManual = false) {
       const before = trip.items.find((item) => item.id === beforeId);
       initial = ceilMinutesTo5(before.startTime || before.endTime) || "08:00";
     }
-  } else if (mode === "start" && draft.startTime) {
-    initial = draft.startTime;
-  } else if (mode === "end" && draft.endTime) {
-    initial = draft.endTime;
   }
   const confirmed = mode === "start" ? draft.startTime : draft.endTime;
   state.timePicker = {
@@ -2143,9 +2199,9 @@ function updateTimePickerActive() {
 
 function confirmTimePicker() {
   const picker = state.timePicker;
-  const value = picker.showManual
+  const value = (picker.showManual
     ? (document.getElementById("time-manual")?.value || "")
-    : (picker.value || "");
+    : (picker.value || "")).trim();
   if (picker.mode === "start") {
     state.draft.startTime = value;
   } else {
@@ -2486,6 +2542,8 @@ $app.addEventListener("click", (event) => {
     }
   } else if (action === "add-expense") {
     addExpense();
+  } else if (action === "hide-subname-row") {
+    hideSubNameRow(Number(target.dataset.expense));
   } else if (action === "remove-expense") {
     removeExpense(Number(target.dataset.expense));
   } else if (action === "set-mode") {
