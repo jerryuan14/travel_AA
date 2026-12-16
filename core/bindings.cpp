@@ -26,7 +26,9 @@ EMSCRIPTEN_BINDINGS(travel_aa_core) {
       .field("amountCents", &ExpenseInput::amountCents)
       .field("amountMode", &ExpenseInput::amountMode)
       .field("participantIndices", &ExpenseInput::participantIndices)
-      .field("paid", &ExpenseInput::paid);
+      .field("paid", &ExpenseInput::paid)
+      .field("splitMode", &ExpenseInput::splitMode)
+      .field("fixedSharesCents", &ExpenseInput::fixedSharesCents);
 
   value_object<CompletedTransferInput>("CompletedTransferInput")
       .field("fromIndex", &CompletedTransferInput::fromIndex)
@@ -66,5 +68,8 @@ EMSCRIPTEN_BINDINGS(travel_aa_core) {
   function("analyze", &travel::analyze);
   function("expenseTotalCents", &travel::expenseTotalCents);
   function("expensePerPersonCents", &travel::expensePerPersonCents);
+  function("expenseTotalCentsForSplit", &travel::expenseTotalCentsForSplit);
+  function("expensePerPersonCentsForSplit", &travel::expensePerPersonCentsForSplit);
+  function("expenseShares", &travel::expenseShares);
   function("analyzePairwise", &travel::analyzePairwise);
 }

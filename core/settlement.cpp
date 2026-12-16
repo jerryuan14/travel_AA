@@ -17,6 +17,108 @@ void addGroupTotal(std::map<int, long long>& totals, int groupIndex, long long a
   }
 }
 
+std::vector<int> uniqueParticipants(const std::vector<int>& indices, int memberCount) {
+  std::vector<int> participants;
+  participants.reserve(indices.size());
+  for (int index : indices) {
+    if (validIndex(index, memberCount)) {
+      participants.push_back(index);
+    }
+  }
+  std::sort(participants.begin(), participants.end());
+  participants.erase(std::unique(participants.begin(), participants.end()), participants.end());
+  return participants;
+}
+
+void addEqualShares(long long totalCents,
+                    const std::vector<int>& participants,
+                    int payerIndex,
+                    std::vector<long long>& shares) {
+  if (totalCents <= 0 || participants.empty()) {
+    return;
+  }
+  long long base = totalCents / static_cast<long long>(participants.size());
+  long long remainder = totalCents % static_cast<long long>(participants.size());
+  int remainderReceiver = participants.front();
+  if (std::find(participants.begin(), participants.end(), payerIndex) != participants.end()) {
+    remainderReceiver = payerIndex;
+  }
+  for (int member : participants) {
+    shares[member] += base + (member == remainderReceiver ? remainder : 0);
+  }
+}
+
+struct ShareResult {
+  long long totalCents = 0;
+  std::vector<long long> shares;
+};
+
+ShareResult computeShares(const ExpenseInput& expense, int memberCount) {
+  ShareResult result;
+  result.shares.assign(memberCount, 0);
+  if (memberCount <= 0 || expense.amountCents < 0) {
+    return result;
+  }
+
+  std::vector<int> participants = uniqueParticipants(expense.participantIndices, memberCount);
+
+  // 各自承担：每位成员只承担自己的固定金额。
+  if (expense.splitMode == 2) {
+    for (int index = 0; index < memberCount; ++index) {
+      long long share = index < static_cast<int>(expense.fixedSharesCents.size())
+        ? std::max(0LL, expense.fixedSharesCents[index])
+        : 0;
+      result.shares[index] = share;
+      result.totalCents += share;
+    }
+    return result;
+  }
+
+  // 混合分摊：先归入个人固定金额，余下部分按参与成员均摊。
+  if (expense.splitMode == 1) {
+    long long fixedTotal = 0;
+    for (int index = 0; index < memberCount; ++index) {
+      long long share = index < static_cast<int>(expense.fixedSharesCents.size())
+        ? std::max(0LL, expense.fixedSharesCents[index])
+        : 0;
+      result.shares[index] = share;
+      fixedTotal += share;
+    }
+
+    if (fixedTotal > expense.amountCents) {
+      result.totalCents = fixedTotal;
+      return result;
+    }
+
+    long long remainder = expense.amountCents - fixedTotal;
+    if (remainder > 0) {
+      if (participants.empty()) {
+        int receiver = validIndex(expense.payerIndex, memberCount) ? expense.payerIndex : 0;
+        result.shares[receiver] += remainder;
+      } else {
+        addEqualShares(remainder, participants, expense.payerIndex, result.shares);
+      }
+    }
+    result.totalCents = expense.amountCents;
+    return result;
+  }
+
+  // 均摊：保留现有总价与人均两种输入方式。
+  if (participants.empty()) {
+    return result;
+  }
+  if (expense.amountMode == 1) {
+    result.totalCents = expense.amountCents * static_cast<long long>(participants.size());
+    for (int member : participants) {
+      result.shares[member] += expense.amountCents;
+    }
+  } else {
+    result.totalCents = expense.amountCents;
+    addEqualShares(result.totalCents, participants, expense.payerIndex, result.shares);
+  }
+  return result;
+}
+
 }  // namespace
 
 SettlementResult analyze(const std::vector<ExpenseInput>& expenses,
@@ -38,53 +140,15 @@ SettlementResult analyze(const std::vector<ExpenseInput>& expenses,
       continue;
     }
 
-    std::vector<int> participants;
-    participants.reserve(expense.participantIndices.size());
-    for (int index : expense.participantIndices) {
-      if (validIndex(index, memberCount)) {
-        participants.push_back(index);
-      }
-    }
-    std::sort(participants.begin(), participants.end());
-    participants.erase(std::unique(participants.begin(), participants.end()),
-                       participants.end());
-
-    long long totalCents = expense.amountCents;
-    if (expense.amountMode == 0 && !participants.empty()) {
-      totalCents = expense.amountCents;
-    } else if (expense.amountMode == 1 && !participants.empty()) {
-      totalCents = expense.amountCents * static_cast<long long>(participants.size());
-    } else if (participants.empty()) {
-      totalCents = 0;
-    }
-
+    ShareResult breakdown = computeShares(expense, memberCount);
     if (validIndex(expense.payerIndex, memberCount)) {
-      result.paidCents[expense.payerIndex] += totalCents;
+      result.paidCents[expense.payerIndex] += breakdown.totalCents;
     }
-    result.paidTotalCents += totalCents;
-    addGroupTotal(categoryTotals, expense.categoryIndex, totalCents);
-    addGroupTotal(timelineTotals, expense.timelineIndex, totalCents);
-
-    if (participants.empty()) {
-      continue;
-    }
-
-    if (expense.amountMode == 1) {
-      for (int member : participants) {
-        result.shouldPayCents[member] += expense.amountCents;
-      }
-      continue;
-    }
-
-    long long base = expense.amountCents / static_cast<long long>(participants.size());
-    long long remainder = expense.amountCents % static_cast<long long>(participants.size());
-    int remainderReceiver = participants.front();
-    if (std::find(participants.begin(), participants.end(), expense.payerIndex) != participants.end()) {
-      remainderReceiver = expense.payerIndex;
-    }
-    for (int member : participants) {
-      long long share = base + (member == remainderReceiver ? remainder : 0);
-      result.shouldPayCents[member] += share;
+    result.paidTotalCents += breakdown.totalCents;
+    addGroupTotal(categoryTotals, expense.categoryIndex, breakdown.totalCents);
+    addGroupTotal(timelineTotals, expense.timelineIndex, breakdown.totalCents);
+    for (int index = 0; index < memberCount; ++index) {
+      result.shouldPayCents[index] += breakdown.shares[index];
     }
   }
 
@@ -174,6 +238,44 @@ long long expensePerPersonCents(long long amountCents, int amountMode, int parti
   return amountCents / static_cast<long long>(participantCount);
 }
 
+long long expenseTotalCentsForSplit(long long amountCents,
+                                    int splitMode,
+                                    int amountMode,
+                                    int participantCount,
+                                    long long fixedTotalCents) {
+  long long safeAmount = std::max(0LL, amountCents);
+  long long safeFixed = std::max(0LL, fixedTotalCents);
+  if (splitMode == 2) {
+    return safeFixed;
+  }
+  if (splitMode == 1) {
+    return std::max(safeAmount, safeFixed);
+  }
+  return expenseTotalCents(safeAmount, amountMode, participantCount);
+}
+
+long long expensePerPersonCentsForSplit(long long amountCents,
+                                        int splitMode,
+                                        int amountMode,
+                                        int participantCount,
+                                        long long fixedTotalCents) {
+  if (splitMode == 0) {
+    return expensePerPersonCents(amountCents, amountMode, participantCount);
+  }
+  if (participantCount <= 0) {
+    return 0;
+  }
+  return expenseTotalCentsForSplit(amountCents, splitMode, amountMode, participantCount, fixedTotalCents)
+    / static_cast<long long>(participantCount);
+}
+
+std::vector<long long> expenseShares(const ExpenseInput& expense, int memberCount) {
+  if (memberCount <= 0) {
+    return {};
+  }
+  return computeShares(expense, memberCount).shares;
+}
+
 std::vector<PairwiseSummary> analyzePairwise(const std::vector<ExpenseInput>& expenses,
                                              const std::vector<CompletedTransferInput>& completedTransfers,
                                              int memberCount) {
@@ -193,55 +295,21 @@ std::vector<PairwiseSummary> analyzePairwise(const std::vector<ExpenseInput>& ex
       continue;
     }
 
-    std::vector<int> participants;
-    participants.reserve(expense.participantIndices.size());
-    for (int index : expense.participantIndices) {
-      if (validIndex(index, memberCount)) {
-        participants.push_back(index);
-      }
-    }
-    std::sort(participants.begin(), participants.end());
-    participants.erase(std::unique(participants.begin(), participants.end()),
-                       participants.end());
-    if (participants.empty()) {
-      continue;
-    }
-
-    long long totalCents = expense.amountCents;
-    if (expense.amountMode == 1) {
-      totalCents = expense.amountCents * static_cast<long long>(participants.size());
-    }
-
-    std::vector<long long> shares(memberCount, 0);
-    if (expense.amountMode == 1) {
-      for (int member : participants) {
-        shares[member] = expense.amountCents;
-      }
-    } else {
-      long long base = expense.amountCents / static_cast<long long>(participants.size());
-      long long remainder = expense.amountCents % static_cast<long long>(participants.size());
-      int remainderReceiver = participants.front();
-      if (std::find(participants.begin(), participants.end(), expense.payerIndex) != participants.end()) {
-        remainderReceiver = expense.payerIndex;
-      }
-      for (int member : participants) {
-        shares[member] = base + (member == remainderReceiver ? remainder : 0);
-      }
-    }
-
+    ShareResult breakdown = computeShares(expense, memberCount);
     for (PairwiseSummary& summary : summaries) {
       int a = summary.memberA;
       int b = summary.memberB;
-      if (shares[a] <= 0 || shares[b] <= 0) {
-        continue;
-      }
-      summary.sharedExpenseCount++;
-      if (expense.payerIndex == a) {
-        summary.aPaidCents += totalCents;
-        summary.bOwesA += shares[b];
-      } else if (expense.payerIndex == b) {
-        summary.bPaidCents += totalCents;
-        summary.aOwesB += shares[a];
+      if (expense.payerIndex == a && breakdown.shares[b] > 0) {
+        summary.sharedExpenseCount++;
+        summary.aPaidCents += breakdown.totalCents;
+        summary.bOwesA += breakdown.shares[b];
+      } else if (expense.payerIndex == b && breakdown.shares[a] > 0) {
+        summary.sharedExpenseCount++;
+        summary.bPaidCents += breakdown.totalCents;
+        summary.aOwesB += breakdown.shares[a];
+      } else if (expense.payerIndex != a && expense.payerIndex != b &&
+                 breakdown.shares[a] > 0 && breakdown.shares[b] > 0) {
+        summary.sharedExpenseCount++;
       }
     }
   }

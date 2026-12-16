@@ -1,6 +1,6 @@
 # 旅行AA
 
-手机优先的旅行规划与 AA 记账 PWA。算账核心使用 C++ 编译为 WebAssembly，前端使用原生 HTML/CSS/JS，数据保存在浏览器 localStorage。
+手机优先的旅行规划与 AA 记账 PWA，支持均摊、个人固定金额加剩余均摊、各自承担。算账核心使用 C++ 编译为 WebAssembly，前端使用原生 HTML/CSS/JS，数据保存在浏览器 localStorage。
 
 ## 构建
 

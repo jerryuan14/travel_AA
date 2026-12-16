@@ -210,6 +210,125 @@ void testPairwiseRemainingAfterTransfer() {
   CHECK(result[0].bRemainingOwesA == 4000);
 }
 
+void testMixedSplit() {
+  std::vector<ExpenseInput> expenses(1);
+  expenses[0].payerIndex = 2;
+  expenses[0].amountCents = 30000;
+  expenses[0].amountMode = 0;
+  expenses[0].participantIndices = {0, 1, 2};
+  expenses[0].paid = true;
+  expenses[0].splitMode = 1;
+  expenses[0].fixedSharesCents = {2000, 3000, 2500};
+
+  auto shares = travel::expenseShares(expenses[0], 3);
+  CHECK(shares.size() == 3);
+  CHECK(shares[0] == 9500);
+  CHECK(shares[1] == 10500);
+  CHECK(shares[2] == 10000);
+
+  auto result = travel::analyze(expenses, {}, 3);
+  CHECK(result.paidTotalCents == 30000);
+  CHECK(result.paidCents[2] == 30000);
+  CHECK(result.shouldPayCents[0] == 9500);
+  CHECK(result.shouldPayCents[1] == 10500);
+  CHECK(result.shouldPayCents[2] == 10000);
+  CHECK(result.originalNetCents[0] == -9500);
+  CHECK(result.originalNetCents[1] == -10500);
+  CHECK(result.originalNetCents[2] == 20000);
+}
+
+void testMixedSplitSharedSubset() {
+  std::vector<ExpenseInput> expenses(1);
+  expenses[0].payerIndex = 0;
+  expenses[0].amountCents = 10000;
+  expenses[0].participantIndices = {1, 2};
+  expenses[0].paid = true;
+  expenses[0].splitMode = 1;
+  expenses[0].fixedSharesCents = {2000, 0, 0};
+
+  auto result = travel::analyze(expenses, {}, 3);
+  CHECK(result.paidTotalCents == 10000);
+  CHECK(result.shouldPayCents[0] == 2000);
+  CHECK(result.shouldPayCents[1] == 4000);
+  CHECK(result.shouldPayCents[2] == 4000);
+  CHECK(result.originalNetCents[0] == 8000);
+}
+
+void testMixedSplitFixedExceedsTotal() {
+  std::vector<ExpenseInput> expenses(1);
+  expenses[0].payerIndex = 0;
+  expenses[0].amountCents = 5000;
+  expenses[0].participantIndices = {0, 1, 2};
+  expenses[0].paid = true;
+  expenses[0].splitMode = 1;
+  expenses[0].fixedSharesCents = {3000, 3000, 0};
+
+  auto result = travel::analyze(expenses, {}, 3);
+  CHECK(result.paidTotalCents == 6000);
+  CHECK(result.shouldPayCents[0] == 3000);
+  CHECK(result.shouldPayCents[1] == 3000);
+  CHECK(result.shouldPayCents[2] == 0);
+}
+
+void testMixedSplitRoundingToPayer() {
+  std::vector<ExpenseInput> expenses(1);
+  expenses[0].payerIndex = 0;
+  expenses[0].amountCents = 10000;
+  expenses[0].participantIndices = {0, 1, 2};
+  expenses[0].paid = true;
+  expenses[0].splitMode = 1;
+  expenses[0].fixedSharesCents = {2000, 0, 0};
+
+  auto result = travel::analyze(expenses, {}, 3);
+  CHECK(result.shouldPayCents[0] == 4668);
+  CHECK(result.shouldPayCents[1] == 2666);
+  CHECK(result.shouldPayCents[2] == 2666);
+}
+
+void testSeparateSplit() {
+  std::vector<ExpenseInput> expenses(1);
+  expenses[0].payerIndex = 0;
+  expenses[0].amountCents = 8000;
+  expenses[0].participantIndices = {0, 1, 2};
+  expenses[0].paid = true;
+  expenses[0].splitMode = 2;
+  expenses[0].fixedSharesCents = {2500, 4000, 1500};
+
+  auto result = travel::analyze(expenses, {}, 3);
+  CHECK(result.paidTotalCents == 8000);
+  CHECK(result.paidCents[0] == 8000);
+  CHECK(result.shouldPayCents[0] == 2500);
+  CHECK(result.shouldPayCents[1] == 4000);
+  CHECK(result.shouldPayCents[2] == 1500);
+  CHECK(result.originalNetCents[0] == 5500);
+  CHECK(result.originalNetCents[1] == -4000);
+  CHECK(result.originalNetCents[2] == -1500);
+
+  auto pairwise = travel::analyzePairwise(expenses, {}, 3);
+  for (const auto& entry : pairwise) {
+    if (entry.memberA == 0 && entry.memberB == 1) {
+      CHECK(entry.bOwesA == 4000);
+    }
+    if (entry.memberA == 0 && entry.memberB == 2) {
+      CHECK(entry.bOwesA == 1500);
+    }
+    if (entry.memberA == 1 && entry.memberB == 2) {
+      CHECK(entry.sharedExpenseCount == 1);
+      CHECK(entry.aOwesB == 0);
+      CHECK(entry.bOwesA == 0);
+    }
+  }
+}
+
+void testSplitTotalHelpers() {
+  CHECK(travel::expenseTotalCentsForSplit(12000, 0, 0, 3, 0) == 12000);
+  CHECK(travel::expenseTotalCentsForSplit(12000, 0, 1, 3, 0) == 36000);
+  CHECK(travel::expenseTotalCentsForSplit(12000, 1, 0, 3, 5000) == 12000);
+  CHECK(travel::expenseTotalCentsForSplit(5000, 1, 0, 3, 7000) == 7000);
+  CHECK(travel::expenseTotalCentsForSplit(12000, 2, 0, 3, 7000) == 7000);
+  CHECK(travel::expensePerPersonCentsForSplit(12000, 1, 0, 3, 3000) == 4000);
+}
+
 }  // namespace
 
 int main() {
@@ -222,6 +341,12 @@ int main() {
   testCompletedTransferDeduction();
   testPairwise();
   testPairwiseRemainingAfterTransfer();
+  testMixedSplit();
+  testMixedSplitSharedSubset();
+  testMixedSplitFixedExceedsTotal();
+  testMixedSplitRoundingToPayer();
+  testSeparateSplit();
+  testSplitTotalHelpers();
   std::cout << "All settlement tests passed.\n";
   return 0;
 }

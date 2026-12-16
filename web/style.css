@@ -421,6 +421,15 @@ button {
   color: #ffffff;
 }
 
+.split-mode-control {
+  max-width: 100%;
+}
+
+.split-mode-control button {
+  padding: 0 10px;
+  font-size: 13px;
+}
+
 .expense-editor {
   padding: 12px;
   border: 1px solid var(--line);
@@ -441,6 +450,68 @@ button {
 
 .expense-delete-btn {
   margin-top: 10px;
+}
+
+.fixed-share-list {
+  margin-top: 10px;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #f8fafc;
+}
+
+.fixed-share-title {
+  margin-bottom: 3px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.fixed-share-row {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) 112px;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 0;
+  border-bottom: 1px dashed var(--line);
+}
+
+.fixed-share-row:last-child {
+  border-bottom: 0;
+}
+
+.fixed-share-row .avatar {
+  width: 26px;
+  height: 26px;
+  font-size: 11px;
+}
+
+.fixed-share-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+
+.fixed-share-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.fixed-share-input {
+  width: 78px;
+  min-height: 34px;
+  padding: 5px 7px;
+  text-align: right;
+}
+
+.split-summary {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .row {
@@ -1484,8 +1555,8 @@ summary {
 
 .bill-table-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 96px 92px;
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) 84px 108px;
+  gap: 6px;
   align-items: center;
   padding: 8px 2px;
   border-bottom: 1px solid var(--line);
@@ -1516,6 +1587,7 @@ summary {
 .bill-average {
   text-align: right;
   font-weight: 600;
+  font-size: 12px;
   white-space: nowrap;
 }
 

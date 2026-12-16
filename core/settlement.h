@@ -35,6 +35,8 @@ struct ExpenseInput {
   int amountMode = 0;
   std::vector<int> participantIndices;
   bool paid = false;
+  int splitMode = 0;  // 0=均摊, 1=个人固定金额+剩余均摊, 2=各自承担
+  std::vector<long long> fixedSharesCents;
 };
 
 struct CompletedTransferInput {
@@ -61,6 +63,20 @@ SettlementResult analyze(const std::vector<ExpenseInput>& expenses,
 long long expenseTotalCents(long long amountCents, int amountMode, int participantCount);
 
 long long expensePerPersonCents(long long amountCents, int amountMode, int participantCount);
+
+long long expenseTotalCentsForSplit(long long amountCents,
+                                    int splitMode,
+                                    int amountMode,
+                                    int participantCount,
+                                    long long fixedTotalCents);
+
+long long expensePerPersonCentsForSplit(long long amountCents,
+                                        int splitMode,
+                                        int amountMode,
+                                        int participantCount,
+                                        long long fixedTotalCents);
+
+std::vector<long long> expenseShares(const ExpenseInput& expense, int memberCount);
 
 std::vector<PairwiseSummary> analyzePairwise(const std::vector<ExpenseInput>& expenses,
                                              const std::vector<CompletedTransferInput>& completedTransfers,
