@@ -31,7 +31,8 @@ const ICONS = {
   grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-4-4-8 8"/>',
   grip: '<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>',
-  info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>'
+  info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
+  split: '<path d="M16 3h5v5"/><path d="M8 3H3v5"/><path d="M12 22v-8.3a4 4 0 0 0-1.2-2.9L3 3"/><path d="m15 9 6-6"/>'
 };
 
 const state = {
@@ -52,6 +53,10 @@ const state = {
   tripForm: null,
   modeInfoOpen: false,
   memberModal: null,
+  expandedExpenseId: null,
+  splitModeInfoOpen: false,
+  openParticipantDropdown: null,
+  amountFlashExpenseId: null,
   detailDeleteConfirm: null,
   dayTabsScrollLeft: 0,
   centerActiveDay: false,
@@ -93,19 +98,42 @@ function loadState() {
       state.trips.forEach((trip) => {
         trip.mode = trip.mode === "record" ? "record" : "plan";
         trip.completedTransfers = Array.isArray(trip.completedTransfers) ? trip.completedTransfers : [];
+        const members = Array.isArray(trip.members) ? trip.members : [];
         (trip.items || []).forEach((item) => {
           (item.expenses || []).forEach((expense) => {
-            if (!["equal", "mixed", "separate"].includes(expense.splitMode)) {
-              expense.splitMode = "equal";
-            }
             if (!expense.fixedShares || typeof expense.fixedShares !== "object") {
               expense.fixedShares = {};
             }
-            if (expense.amountMode !== "perPerson") {
-              expense.amountMode = "total";
-            }
             if (!Array.isArray(expense.participantIds)) {
               expense.participantIds = [];
+            }
+            if (expense.splitMode === "separate") {
+              const fixedTotal = expenseFixedTotalCents(expense);
+              const positiveIds = members
+                .filter((member) => Math.max(0, Number(expense.fixedShares[member.id]) || 0) > 0)
+                .map((member) => member.id);
+              expense.splitMode = "mixed";
+              expense.amountCents = fixedTotal;
+              if (positiveIds.length > 0) {
+                expense.participantIds = positiveIds;
+              }
+            } else if (expense.splitMode === "mixed") {
+              const participantSet = new Set(expense.participantIds);
+              for (const member of members) {
+                if (Math.max(0, Number(expense.fixedShares[member.id]) || 0) > 0) {
+                  participantSet.add(member.id);
+                }
+              }
+              if (members.length > 0) {
+                expense.participantIds = members
+                  .filter((member) => participantSet.has(member.id))
+                  .map((member) => member.id);
+              }
+            } else if (expense.splitMode !== "equal") {
+              expense.splitMode = "equal";
+            }
+            if (expense.amountMode !== "perPerson") {
+              expense.amountMode = "total";
             }
             expense.details = Array.isArray(expense.details) ? expense.details : [];
           });
@@ -215,6 +243,17 @@ function expenseFixedTotalCents(expense) {
   }, 0);
 }
 
+function expenseSelectedFixedTotalCents(trip, expense) {
+  const selected = new Set(expense.participantIds || []);
+  const shares = expenseFixedShares(expense);
+  return trip.members.reduce((sum, member) => {
+    if (!selected.has(member.id)) {
+      return sum;
+    }
+    return sum + Math.max(0, Math.round(Number(shares[member.id]) || 0));
+  }, 0);
+}
+
 function buildCoreExpenseInput(trip, expense, categoryIndex = -1, timelineIndex = -1) {
   const participantVector = new core.IntVector();
   for (const id of expense.participantIds || []) {
@@ -294,10 +333,10 @@ function expensePriceText(expense, status, detailedPerPerson = false) {
   }
   const mode = expenseSplitMode(expense);
   if (mode === "mixed") {
-    return `${fmtYuan(totalCents)}元（混合分摊）`;
+    return `${fmtYuan(totalCents)}元（自付均摊）`;
   }
   if (mode === "separate") {
-    return `${fmtYuan(totalCents)}元（各自承担）`;
+    return `${fmtYuan(totalCents)}元（自付均摊）`;
   }
   if (expense.amountMode === "perPerson") {
     return detailedPerPerson
@@ -312,36 +351,28 @@ function expensePriceText(expense, status, detailedPerPerson = false) {
 function expenseMetaText(trip, expense) {
   const payer = memberName(trip, expense.payerId);
   const mode = expenseSplitMode(expense);
-  if (mode === "mixed") {
-    const remaining = Math.max(0, (Number(expense.amountCents) || 0) - expenseFixedTotalCents(expense));
-    return remaining > 0
-      ? `${payer}支付 · ${(expense.participantIds || []).length}人分剩余`
-      : `${payer}支付 · 金额已全部固定`;
-  }
-  if (mode === "separate") {
-    const shares = expenseSharesFor(trip, expense);
-    const count = shares.filter((share) => share > 0).length;
-    return `${payer}支付 · ${count}人各自承担`;
+  if (mode === "mixed" || mode === "separate") {
+    return `${payer}支付 · ${(expense.participantIds || []).length}人自付均摊`;
   }
   return `${payer}支付 · ${(expense.participantIds || []).length}人分摊`;
 }
 
 function expenseSplitSummaryText(trip, expense) {
   const mode = expenseSplitMode(expense);
-  const fixedTotal = expenseFixedTotalCents(expense);
-  if (mode === "separate") {
-    return `合计：${fmtYuan(fixedTotal)}元`;
-  }
+  const fixedTotal = expenseSelectedFixedTotalCents(trip, expense);
   if (mode !== "mixed") {
     return "";
   }
   const remaining = (Number(expense.amountCents) || 0) - fixedTotal;
   if (remaining < 0) {
-    return `个人固定金额超出总金额 ${fmtYuan(-remaining)}元`;
+    return `剩余金额：${fmtYuan(remaining)}元`;
   }
-  const text = `公共剩余：${fmtYuan(remaining)}元`;
+  if (remaining === 0) {
+    return "剩余金额：0.00元，已全部各自承担";
+  }
+  const text = `剩余金额：${fmtYuan(remaining)}元`;
   if (remaining > 0 && !(expense.participantIds || []).length) {
-    return `${text}，请选择分摊成员`;
+    return `${text}，请选择参与成员`;
   }
   return text;
 }
@@ -352,21 +383,13 @@ function updateExpenseSplitSummary(trip, index, expense) {
     return;
   }
   const mode = expenseSplitMode(expense);
-  const fixedTotal = expenseFixedTotalCents(expense);
+  const fixedTotal = expenseSelectedFixedTotalCents(trip, expense);
   const remaining = (Number(expense.amountCents) || 0) - fixedTotal;
   summary.textContent = expenseSplitSummaryText(trip, expense);
   summary.classList.toggle(
     "negative",
     mode === "mixed" && (remaining < 0 || (remaining > 0 && !(expense.participantIds || []).length))
   );
-}
-
-function syncSeparateExpense(trip, expense) {
-  const fixedShares = expenseFixedShares(expense);
-  expense.amountCents = expenseFixedTotalCents(expense);
-  expense.participantIds = trip.members
-    .filter((member) => Math.max(0, Math.round(Number(fixedShares[member.id]) || 0)) > 0)
-    .map((member) => member.id);
 }
 
 function itemPaidState(item) {
@@ -780,6 +803,24 @@ function renderModeInfoModal() {
     </div>`;
 }
 
+function renderSplitModeInfoModal() {
+  return `
+    <div class="modal-backdrop" data-action="close-split-mode-info">
+      <div class="modal-card split-mode-info-modal">
+        <div class="modal-head">
+          <h2>分摊方式说明</h2>
+          <button class="icon-btn" data-action="close-split-mode-info" aria-label="关闭">${icon("x", 20)}</button>
+        </div>
+        <div class="modal-divider"></div>
+        <div class="mode-description">
+          <p><strong>均摊：</strong>总金额由参与成员平均分摊，可以按总价或人均填写。</p>
+          <p><strong>自付均摊：</strong>先填写参与成员各自承担的金额，剩余金额平均分摊。</p>
+        </div>
+        <button class="btn primary block" style="margin-top:12px" data-action="close-split-mode-info">确定</button>
+      </div>
+    </div>`;
+}
+
 function renderMemberModal() {
   const modal = state.memberModal;
   if (!modal) {
@@ -973,9 +1014,7 @@ function renderItemCard(trip, item) {
           : expense.status === "paid"
             ? "免费"
             : "待定"
-        : splitMode === "mixed"
-          ? "混合分摊"
-          : "各自承担";
+        : "自付均摊";
       const payerText = expense.payerId ? `${memberName(trip, expense.payerId)}支付` : "未设置支付";
       const showSubName = category.id === "play" && Boolean(expense.subName?.trim());
       const avatars = expenseDisplayMemberIds(trip, expense)
@@ -1171,6 +1210,7 @@ function renderItemForm(preserveScroll = false) {
         ${trip.items.some((item) => item.id === draft.id) ? `<button class="btn danger block" style="margin-top:10px" data-action="delete-item">${icon("trash", 17)} 删除这条行程</button>` : ""}
       </main>
       ${state.detailDeleteConfirm ? renderDetailDeleteModal() : ""}
+      ${state.splitModeInfoOpen ? renderSplitModeInfoModal() : ""}
     </div>`;
   if (state.timePicker?.showManual) {
     const input = document.getElementById("time-manual");
@@ -1189,7 +1229,102 @@ function renderItemForm(preserveScroll = false) {
     });
   }
   if (preserveScroll) {
-    requestAnimationFrame(() => window.scrollTo(0, scrollY));
+    requestAnimationFrame(() => {
+      window.scrollTo(0, scrollY);
+      handlePendingAmountFlash(draft);
+    });
+  } else {
+    requestAnimationFrame(() => handlePendingAmountFlash(draft));
+  }
+}
+
+function participantSummaryText(trip, expense) {
+  const selected = new Set(expense.participantIds || []);
+  const count = trip.members.filter((member) => selected.has(member.id)).length;
+  if (trip.members.length > 0 && count === trip.members.length) {
+    return "全员";
+  }
+  return `${count}人`;
+}
+
+function splitModeDisplayName(expense) {
+  return expenseSplitMode(expense) === "mixed" ? "自付均摊" : "均摊";
+}
+
+function renderPayerSelector(trip, expense, index) {
+  if (trip.members.length <= 5) {
+    const chips = trip.members.map((member, memberIndex) => {
+      const active = expense.payerId === member.id;
+      return `<button class="participant-chip ${active ? "active" : ""}" data-action="set-payer" data-expense="${index}" data-member="${member.id}"><span class="avatar" style="width:22px;height:22px;font-size:11px;background:${memberColor(memberIndex)}">${escapeHtml(member.name.slice(0, 1))}</span>${escapeHtml(memberName(trip, member.id))}</button>`;
+    }).join("");
+    return `<div class="participant-row">${chips}</div>`;
+  }
+  const options = trip.members.map((member) => `
+    <option value="${member.id}" ${expense.payerId === member.id ? "selected" : ""}>${escapeHtml(member.name)}</option>`).join("");
+  return `<select class="select" data-field="payerId" data-expense="${index}">
+    <option value="">请选择付款人</option>
+    ${options}
+  </select>`;
+}
+
+function renderParticipantSelector(trip, expense, index) {
+  const selected = new Set(expense.participantIds || []);
+  if (trip.members.length <= 5) {
+    const chips = trip.members.map((member, memberIndex) => {
+      const active = selected.has(member.id);
+      return `<button class="participant-chip ${active ? "active" : ""}" data-action="toggle-participant" data-expense="${index}" data-member="${member.id}"><span class="avatar" style="width:22px;height:22px;font-size:11px;background:${memberColor(memberIndex)}">${escapeHtml(member.name.slice(0, 1))}</span>${escapeHtml(memberName(trip, member.id))}</button>`;
+    }).join("");
+    return `<div class="participant-row">${chips}</div>`;
+  }
+
+  const open = state.openParticipantDropdown === expense.id;
+  const options = trip.members.map((member, memberIndex) => {
+    const active = selected.has(member.id);
+    return `<button class="member-dropdown-option ${active ? "active" : ""}" data-action="toggle-participant" data-expense="${index}" data-member="${member.id}">
+      <span class="member-dropdown-option-main">
+        <span class="avatar" style="width:24px;height:24px;font-size:11px;background:${memberColor(memberIndex)}">${escapeHtml(member.name.slice(0, 1))}</span>
+        <span>${escapeHtml(memberName(trip, member.id))}</span>
+      </span>
+      ${active ? icon("check", 16) : ""}
+    </button>`;
+  }).join("");
+  return `
+    <div class="member-dropdown">
+      <button class="input member-dropdown-trigger" data-action="toggle-participant-dropdown" data-expense="${index}" data-expense-id="${expense.id}" aria-expanded="${open ? "true" : "false"}">
+        <span>${escapeHtml(participantSummaryText(trip, expense))}</span>
+        ${icon("chevron", 16)}
+      </button>
+      ${open ? `<div class="member-dropdown-menu">${options}</div>` : ""}
+    </div>`;
+}
+
+function handlePendingAmountFlash(draft) {
+  const expenseId = state.amountFlashExpenseId;
+  if (!expenseId) {
+    return;
+  }
+  state.amountFlashExpenseId = null;
+  const expenseIndex = draft.expenses.findIndex((expense) => expense.id === expenseId);
+  const input = expenseIndex >= 0
+    ? document.querySelector(`[data-field="amount"][data-expense="${expenseIndex}"]`)
+    : null;
+  if (!input) {
+    return;
+  }
+  const rect = input.getBoundingClientRect();
+  const viewportHeight = window.innerHeight || document.documentElement.clientHeight;
+  const visible = rect.top >= 16 && rect.bottom <= viewportHeight - 16;
+  const flash = () => {
+    input.classList.remove("amount-cleared-flash");
+    void input.offsetWidth;
+    input.classList.add("amount-cleared-flash");
+    input.addEventListener("animationend", () => input.classList.remove("amount-cleared-flash"), { once: true });
+  };
+  if (!visible) {
+    input.scrollIntoView({ block: "center", behavior: "smooth" });
+    window.setTimeout(flash, 280);
+  } else {
+    window.requestAnimationFrame(flash);
   }
 }
 
@@ -1198,25 +1333,18 @@ function renderExpenseEditor(trip, draft, expense, index, isPlay) {
   const expenseCount = draft.expenses.length;
   const showMultiMember = trip.members.length > 1;
   const splitMode = expenseSplitMode(expense);
-  const showPricingMode = showMultiMember && splitMode === "equal";
-  const showPayer = showMultiMember;
   const showSubNameRow = isPlay && (expenseCount >= 2 || !expense.subNameRowHidden);
   const showSubNameHide = showSubNameRow && index === 0 && expenseCount === 1;
   const showDeleteExpense = isPlay && expenseCount >= 2;
+  const expanded = showMultiMember && state.expandedExpenseId === expense.id;
   const subPresets = category.subPresets.map((preset) => `
     <button class="chip" data-action="set-subname" data-expense="${index}" data-value="${escapeHtml(preset)}">${escapeHtml(preset)}</button>`).join("");
-  const participants = trip.members
-    .map((member, memberIndex) => {
-      const active = expense.participantIds.includes(member.id);
-      return `<button class="participant-chip ${active ? "active" : ""}" data-action="toggle-participant" data-expense="${index}" data-member="${member.id}"><span class="avatar" style="width:22px;height:22px;font-size:11px;background:${memberColor(memberIndex)}">${escapeHtml(member.name.slice(0, 1))}</span>${escapeHtml(memberName(trip, member.id))}</button>`;
-    })
-    .join("");
-  const payerChips = trip.members.map((member, memberIndex) => {
-    const active = expense.payerId === member.id;
-    return `<button class="participant-chip ${active ? "active" : ""}" data-action="set-payer" data-expense="${index}" data-member="${member.id}"><span class="avatar" style="width:22px;height:22px;font-size:11px;background:${memberColor(memberIndex)}">${escapeHtml(member.name.slice(0, 1))}</span>${escapeHtml(memberName(trip, member.id))}</button>`;
-  }).join("");
   const fixedShares = expenseFixedShares(expense);
-  const fixedShareRows = trip.members.map((member, memberIndex) => {
+  const selectedIds = new Set(expense.participantIds || []);
+  const selectedMembers = trip.members
+    .map((member, memberIndex) => ({ member, memberIndex }))
+    .filter(({ member }) => selectedIds.has(member.id));
+  const fixedShareRows = selectedMembers.map(({ member, memberIndex }) => {
     const shareCents = Math.max(0, Math.round(Number(fixedShares[member.id]) || 0));
     return `
       <div class="fixed-share-row">
@@ -1228,52 +1356,31 @@ function renderExpenseEditor(trip, draft, expense, index, isPlay) {
         </div>
       </div>`;
   }).join("");
-  const fixedTotal = expenseFixedTotalCents(expense);
+  const fixedTotal = expenseSelectedFixedTotalCents(trip, expense);
   const mixedRemaining = (Number(expense.amountCents) || 0) - fixedTotal;
   const summaryNeedsAttention = splitMode === "mixed" && (
     mixedRemaining < 0 || (mixedRemaining > 0 && !(expense.participantIds || []).length)
   );
-  const fixedShareSection = splitMode !== "equal" ? `
-    <div class="fixed-share-list">
-      <div class="fixed-share-title">${splitMode === "separate" ? "每人承担" : "个人固定金额"}</div>
-      ${fixedShareRows}
+  const fixedShareSection = splitMode === "mixed" ? `
+    <div class="expense-setting-section">
+      <div class="expense-setting-label">个人金额</div>
+      ${selectedMembers.length ? `<div class="fixed-share-list">${fixedShareRows}</div>` : `<div class="muted">请选择参与成员</div>`}
+      <div id="split-summary-${index}" class="split-summary ${summaryNeedsAttention ? "negative" : ""}">${escapeHtml(expenseSplitSummaryText(trip, expense))}</div>
     </div>
-    <div id="split-summary-${index}" class="split-summary ${summaryNeedsAttention ? "negative" : ""}">${escapeHtml(expenseSplitSummaryText(trip, expense))}</div>` : "";
-  const splitModeControl = showMultiMember ? `
-    <div class="form-row-line">
-      <div class="segmented split-mode-control">
-        <span class="group-label">分摊</span>
-        <button class="${splitMode === "equal" ? "active" : ""}" data-action="set-split-mode" data-expense="${index}" data-mode="equal">均摊</button>
-        <button class="${splitMode === "mixed" ? "active" : ""}" data-action="set-split-mode" data-expense="${index}" data-mode="mixed">混合分摊</button>
-        <button class="${splitMode === "separate" ? "active" : ""}" data-action="set-split-mode" data-expense="${index}" data-mode="separate">各自承担</button>
-      </div>
-    </div>` : "";
+  ` : "";
   const statusControl = `<div class="segmented">
-    <span class="group-label">状态</span>
     <button class="${expense.status === "paid" ? "active" : ""}" data-action="set-status" data-expense="${index}" data-status="paid">已支付</button>
     <button class="${expense.status === "unpaid" ? "active" : ""}" data-action="set-status" data-expense="${index}" data-status="unpaid">未支付</button>
   </div>`;
-  const pricingControl = showPricingMode ? `<div class="segmented">
-    <span class="group-label">计价</span>
+  const pricingControl = `<div class="segmented">
     <button class="${expense.amountMode === "total" ? "active" : ""}" data-action="set-mode" data-expense="${index}" data-mode="total">总价</button>
     <button class="${expense.amountMode === "perPerson" ? "active" : ""}" data-action="set-mode" data-expense="${index}" data-mode="perPerson">人均</button>
-  </div>` : "";
-  const amountRow = splitMode !== "separate" ? `
+  </div>`;
+  const amountRow = `
     <div class="form-row-line">
       <input class="input grow" data-field="amount" data-expense="${index}" inputmode="decimal" value="${expense.amountCents ? (expense.amountCents / 100).toFixed(2) : ""}" placeholder="0.00" />
       <span class="muted">元</span>
-    </div>` : "";
-  const controlRow = splitMode === "equal"
-    ? `<div class="form-row-line ${showPricingMode ? "two-groups" : ""}">
-        ${pricingControl}
-        ${statusControl}
-      </div>`
-    : `<div class="form-row-line">${statusControl}</div>`;
-  const participantRow = splitMode === "equal"
-    ? `<div class="member-form-row"><span class="form-inline-label">参与成员：</span><div class="participant-row">${participants}</div></div>`
-    : splitMode === "mixed"
-      ? `<div class="member-form-row"><span class="form-inline-label">剩余分摊：</span><div class="participant-row">${participants}</div></div>`
-      : "";
+    </div>`;
   const details = (expense.details || []).map((detail) => `
     <div class="detail-row" data-detail-row="${detail.id}">
       <div class="detail-single-row">
@@ -1284,6 +1391,69 @@ function renderExpenseEditor(trip, draft, expense, index, isPlay) {
       </div>
       ${(detail.imageIds || []).length ? `<div class="thumb-row detail-thumbnails">${(detail.imageIds || []).map((imageId) => `<div class="image-thumb"><img data-image-id="${imageId}" alt="明细图片" /><button class="icon-btn remove-image" data-action="remove-detail-image" data-expense="${index}" data-detail="${detail.id}" data-image-id="${imageId}" aria-label="删除图片">${icon("x", 16)}</button></div>`).join("")}</div>` : ""}
     </div>`).join("");
+  const detailsSection = `
+    <div class="expense-setting-section">
+      <div class="expense-setting-label">明细</div>
+      <div class="detail-list">${details}</div>
+      <button class="btn block" data-action="add-detail" data-expense="${index}">${icon("plus", 16)} 添加明细</button>
+    </div>`;
+  const deleteButton = showDeleteExpense
+    ? `<button class="btn danger block expense-delete-btn" data-action="remove-expense" data-expense="${index}">${icon("trash", 17)} 删除子项目</button>`
+    : "";
+  const statusSection = `
+    <div class="expense-setting-section">
+      <div class="expense-setting-label">支付状态</div>
+      ${statusControl}
+    </div>`;
+  const participantSection = `
+    <div class="expense-setting-section">
+      <div class="expense-setting-label">参与成员</div>
+      ${renderParticipantSelector(trip, expense, index)}
+    </div>`;
+  const splitModeSection = `
+    <div class="expense-setting-section">
+      <div class="expense-setting-label">
+        <span>分摊方式</span>
+        <button class="icon-btn info-btn" data-action="open-split-mode-info" aria-label="分摊方式说明" title="分摊方式说明">${icon("info", 16)}</button>
+      </div>
+      <div class="segmented split-mode-control">
+        <button class="${splitMode === "equal" ? "active" : ""}" data-action="set-split-mode" data-expense="${index}" data-mode="equal">均摊</button>
+        <button class="${splitMode === "mixed" ? "active" : ""}" data-action="set-split-mode" data-expense="${index}" data-mode="mixed">自付均摊</button>
+      </div>
+    </div>`;
+  const pricingSection = splitMode === "equal" ? `
+    <div class="expense-setting-section">
+      <div class="expense-setting-label">计价方式</div>
+      ${pricingControl}
+    </div>` : "";
+  const payerRow = showMultiMember
+    ? `<div class="member-form-row payer-row"><span class="form-inline-label">付款人</span>${renderPayerSelector(trip, expense, index)}</div>`
+    : "";
+  const statusText = expense.status === "paid" ? "已支付" : expense.status === "unpaid" ? "未支付" : "未设置";
+  const summary = showMultiMember ? `
+    <button class="expense-summary-bar" data-action="toggle-expense-settings" data-expense-id="${expense.id}" aria-expanded="${expanded ? "true" : "false"}" aria-label="参与成员：${escapeHtml(participantSummaryText(trip, expense))}，分摊方式：${escapeHtml(splitModeDisplayName(expense))}，支付状态：${statusText}，${expanded ? "收起" : "展开"}设置">
+      <span class="expense-summary-items">
+        <span class="expense-summary-item">${icon("users", 14)}<span>${escapeHtml(participantSummaryText(trip, expense))}</span></span>
+        <span class="expense-summary-item">${icon("split", 14)}<span>${escapeHtml(splitModeDisplayName(expense))}</span></span>
+        <span class="expense-summary-item"><span class="status-dot ${expense.status === "paid" ? "paid" : expense.status === "unpaid" ? "unpaid" : "none"}"></span><span>${statusText}</span></span>
+      </span>
+      <span class="expense-summary-toggle">${expanded ? "收起" : "展开"}<span class="summary-chevron">${icon("chevron", 16)}</span></span>
+    </button>` : "";
+  const advancedPanel = expanded ? `
+    <div class="expense-advanced-panel">
+      ${splitModeSection}
+      ${participantSection}
+      ${statusSection}
+      ${pricingSection}
+      ${fixedShareSection}
+      ${detailsSection}
+      ${deleteButton}
+    </div>` : "";
+  const singleMemberContent = `
+    ${amountRow}
+    ${statusSection}
+    ${detailsSection}
+    ${deleteButton}`;
 
   return `
     <section class="expense-editor" data-expense-editor="${index}">
@@ -1293,16 +1463,7 @@ function renderExpenseEditor(trip, draft, expense, index, isPlay) {
           ${showSubNameHide ? `<button class="icon-btn" data-action="hide-subname-row" data-expense="${index}" aria-label="删除子项目名称" title="删除子项目名称">${icon("x", 18)}</button>` : ""}
         </div>
         <div class="chip-row preset-row" id="sub-preset-${index}" style="margin-top:8px">${subPresets}</div>` : ""}
-      ${splitModeControl}
-      ${amountRow}
-      ${controlRow}
-      ${splitMode === "mixed" ? fixedShareSection : ""}
-      ${participantRow}
-      ${splitMode === "separate" ? fixedShareSection : ""}
-      ${showPayer ? `<div class="member-form-row"><span class="form-inline-label">付款成员：</span><div class="participant-row">${payerChips}</div></div>` : ""}
-      <div class="detail-list">${details}</div>
-      <button class="btn block" data-action="add-detail" data-expense="${index}">${icon("plus", 16)} 添加明细</button>
-      ${showDeleteExpense ? `<button class="btn danger block expense-delete-btn" data-action="remove-expense" data-expense="${index}">${icon("trash", 17)} 删除子项目</button>` : ""}
+      ${showMultiMember ? `${amountRow}${payerRow}${summary}${advancedPanel}` : singleMemberContent}
     </section>`;
 }
 
@@ -2205,9 +2366,28 @@ function openItemForm(itemId, dayIndex, context = {}) {
   }
   state.itemInsertContext = context;
   state.draft = draft;
+  state.expandedExpenseId = null;
+  state.splitModeInfoOpen = false;
+  state.openParticipantDropdown = null;
+  state.amountFlashExpenseId = null;
   state.detailDeleteConfirm = null;
   state.view = "item";
   render();
+}
+
+function showExpenseValidationError(trip, expense, index, message) {
+  if (trip.members.length > 1) {
+    state.expandedExpenseId = expense.id;
+    state.openParticipantDropdown = null;
+    renderItemForm(true);
+    requestAnimationFrame(() => {
+      document.querySelector(`[data-expense-editor="${index}"]`)?.scrollIntoView({
+        block: "center",
+        behavior: "smooth"
+      });
+    });
+  }
+  toast(message);
 }
 
 function saveDraftItem() {
@@ -2259,39 +2439,33 @@ function saveDraftItem() {
       }
     });
   }
-  for (const expense of draft.expenses) {
+  for (let expenseIndex = 0; expenseIndex < draft.expenses.length; expenseIndex++) {
+    const expense = draft.expenses[expenseIndex];
     const splitMode = expenseSplitMode(expense);
-    const fixedTotal = expenseFixedTotalCents(expense);
-    if (splitMode === "separate") {
-      syncSeparateExpense(trip, expense);
-    }
+    const fixedTotal = expenseSelectedFixedTotalCents(trip, expense);
     const totalCents = expenseTotal(expense);
     if (splitMode === "mixed") {
       const total = Math.max(0, Number(expense.amountCents) || 0);
       if (fixedTotal > total) {
-        toast("个人固定金额合计不能超过总金额");
+        showExpenseValidationError(trip, expense, expenseIndex, "个人金额合计不能超过总金额");
         return;
       }
       if (total > fixedTotal && (expense.participantIds || []).length === 0) {
-        toast("还有公共剩余，请选择分摊成员");
+        showExpenseValidationError(trip, expense, expenseIndex, "请选择参与成员");
         return;
       }
     }
-    const hasAssignedShare = splitMode === "equal"
-      ? (expense.participantIds || []).length > 0
-      : splitMode === "mixed"
-        ? fixedTotal > 0 || (expense.participantIds || []).length > 0
-        : (expense.participantIds || []).length > 0;
+    const hasAssignedShare = (expense.participantIds || []).length > 0;
     if ((Number(expense.amountCents) > 0 || totalCents > 0) && !expense.status) {
-      toast("请选择支付状态");
+      showExpenseValidationError(trip, expense, expenseIndex, "请选择支付状态");
       return;
     }
     if (expense.status === "paid" && !expense.payerId) {
-      toast("已支付的项目需要选择付款成员");
+      showExpenseValidationError(trip, expense, expenseIndex, "请选择付款人");
       return;
     }
     if (expense.status === "paid" && !hasAssignedShare) {
-      toast("已支付的项目需要至少一位参与成员");
+      showExpenseValidationError(trip, expense, expenseIndex, "已支付的项目需要至少一位参与成员");
       return;
     }
   }
@@ -2303,10 +2477,17 @@ function saveDraftItem() {
     draft.expenses[0].subName = "";
   }
   for (const expense of draft.expenses) {
-    const splitMode = expenseSplitMode(expense);
+    const splitMode = expenseSplitMode(expense) === "separate" ? "mixed" : expenseSplitMode(expense);
     expense.splitMode = splitMode;
+    const selected = new Set(expense.participantIds || []);
+    expense.participantIds = trip.members
+      .filter((member) => selected.has(member.id))
+      .map((member) => member.id);
     const normalizedShares = {};
     for (const member of trip.members) {
+      if (splitMode === "mixed" && !selected.has(member.id)) {
+        continue;
+      }
       const cents = Math.max(0, Math.round(Number(expenseFixedShares(expense)[member.id]) || 0));
       if (cents > 0) {
         normalizedShares[member.id] = cents;
@@ -2317,9 +2498,6 @@ function saveDraftItem() {
       expense.amountMode = "total";
     } else if (splitMode !== "equal") {
       expense.amountMode = "total";
-    }
-    if (splitMode === "separate") {
-      syncSeparateExpense(trip, expense);
     }
     if (!expense.subName) {
       expense.subName = category.id === "play" ? "" : category.name;
@@ -2347,6 +2525,10 @@ function saveDraftItem() {
   }
   saveState();
   state.draft = null;
+  state.expandedExpenseId = null;
+  state.splitModeInfoOpen = false;
+  state.openParticipantDropdown = null;
+  state.amountFlashExpenseId = null;
   state.detailDeleteConfirm = null;
   state.view = "trip";
   render();
@@ -2360,6 +2542,10 @@ function setCategory(categoryId) {
   draft.categoryId = categoryId;
   draft.title = "";
   draft.expenses = [newExpense(trip, category)];
+  state.expandedExpenseId = null;
+  state.splitModeInfoOpen = false;
+  state.openParticipantDropdown = null;
+  state.amountFlashExpenseId = null;
   render();
 }
 
@@ -2367,35 +2553,28 @@ function addExpense() {
   const trip = currentTrip();
   const category = categoryById(state.draft.categoryId);
   state.draft.expenses.push(newExpense(trip, category));
+  state.expandedExpenseId = null;
+  state.openParticipantDropdown = null;
   render();
 }
 
 function setExpenseSplitMode(trip, index, mode) {
   const expense = state.draft?.expenses[index];
-  if (!trip || !expense || !["equal", "mixed", "separate"].includes(mode)) {
+  if (!trip || !expense || !["equal", "mixed"].includes(mode)) {
     return;
   }
   const previous = expenseSplitMode(expense);
   if (previous === mode) {
     return;
   }
-  const fixedTotal = expenseFixedTotalCents(expense);
-  if (mode === "separate") {
-    expense.amountCents = fixedTotal;
-    expense.amountMode = "total";
-    expense.splitMode = mode;
-    syncSeparateExpense(trip, expense);
-  } else if (mode === "mixed") {
-    if (previous === "separate") {
-      expense.amountCents = fixedTotal;
-      expense.participantIds = trip.members.map((member) => member.id);
+  if (mode === "mixed") {
+    if (expense.amountMode === "perPerson") {
+      expense.amountCents = 0;
+      state.amountFlashExpenseId = expense.id;
     }
     expense.amountMode = "total";
     expense.splitMode = mode;
   } else {
-    if (previous === "separate") {
-      expense.amountCents = fixedTotal;
-    }
     expense.amountMode = "total";
     if ((expense.participantIds || []).length === 0) {
       expense.participantIds = trip.members.map((member) => member.id);
@@ -2425,6 +2604,8 @@ function removeExpense(index) {
     return;
   }
   state.draft.expenses.splice(index, 1);
+  state.expandedExpenseId = null;
+  state.openParticipantDropdown = null;
   render();
 }
 
@@ -2799,6 +2980,10 @@ $app.addEventListener("click", (event) => {
     }
   } else if (action === "cancel-item") {
     state.draft = null;
+    state.expandedExpenseId = null;
+    state.splitModeInfoOpen = false;
+    state.openParticipantDropdown = null;
+    state.amountFlashExpenseId = null;
     state.detailDeleteConfirm = null;
     state.view = "trip";
     render();
@@ -2809,6 +2994,10 @@ $app.addEventListener("click", (event) => {
       const itemId = state.draft.id;
       trip.items = trip.items.filter((item) => item.id !== itemId);
       state.draft = null;
+      state.expandedExpenseId = null;
+      state.splitModeInfoOpen = false;
+      state.openParticipantDropdown = null;
+      state.amountFlashExpenseId = null;
       state.detailDeleteConfirm = null;
       saveState();
       state.view = "trip";
@@ -2832,6 +3021,26 @@ $app.addEventListener("click", (event) => {
     hideSubNameRow(Number(target.dataset.expense));
   } else if (action === "remove-expense") {
     removeExpense(Number(target.dataset.expense));
+  } else if (action === "toggle-expense-settings") {
+    const expenseId = target.dataset.expenseId;
+    state.expandedExpenseId = state.expandedExpenseId === expenseId ? null : expenseId;
+    state.openParticipantDropdown = null;
+    renderItemForm(true);
+  } else if (action === "toggle-participant-dropdown") {
+    const expenseId = target.dataset.expenseId;
+    state.openParticipantDropdown = state.openParticipantDropdown === expenseId ? null : expenseId;
+    renderItemForm(true);
+  } else if (action === "open-split-mode-info") {
+    state.openParticipantDropdown = null;
+    state.splitModeInfoOpen = true;
+    renderItemForm(true);
+  } else if (action === "close-split-mode-info") {
+    const isBackdrop = target.classList.contains("modal-backdrop");
+    if (isBackdrop && event.target !== target) {
+      return;
+    }
+    state.splitModeInfoOpen = false;
+    renderItemForm(true);
   } else if (action === "set-split-mode") {
     setExpenseSplitMode(trip, Number(target.dataset.expense), target.dataset.mode);
   } else if (action === "set-mode") {
@@ -2858,13 +3067,22 @@ $app.addEventListener("click", (event) => {
       input.value = target.dataset.value;
     }
   } else if (action === "toggle-participant") {
+    const currentTripValue = currentTrip();
     const expense = state.draft.expenses[Number(target.dataset.expense)];
     const memberId = target.dataset.member;
-    if (expense.participantIds.includes(memberId)) {
-      expense.participantIds = expense.participantIds.filter((id) => id !== memberId);
+    const selected = new Set(expense.participantIds || []);
+    if (selected.has(memberId)) {
+      selected.delete(memberId);
+      if (expenseSplitMode(expense) === "mixed") {
+        expense.fixedShares = expenseFixedShares(expense);
+        delete expense.fixedShares[memberId];
+      }
     } else {
-      expense.participantIds.push(memberId);
+      selected.add(memberId);
     }
+    expense.participantIds = currentTripValue.members
+      .filter((member) => selected.has(member.id))
+      .map((member) => member.id);
     renderItemForm(true);
   } else if (action === "open-time-picker") {
     if (state.timePicker?.mode === target.dataset.mode) {
@@ -3075,6 +3293,20 @@ document.addEventListener("pointerdown", (event) => {
   }, 0);
 }, true);
 
+document.addEventListener("pointerdown", (event) => {
+  if (!state.openParticipantDropdown) {
+    return;
+  }
+  if (event.target.closest(".member-dropdown")) {
+    return;
+  }
+  state.openParticipantDropdown = null;
+  document.querySelectorAll(".member-dropdown-menu").forEach((menu) => menu.remove());
+  document.querySelectorAll('.member-dropdown-trigger[aria-expanded="true"]').forEach((trigger) => {
+    trigger.setAttribute("aria-expanded", "false");
+  });
+}, true);
+
 $app.addEventListener("change", (event) => {
   const field = event.target.dataset.field;
   const expenseIndex = event.target.dataset.expense;
@@ -3085,9 +3317,6 @@ $app.addEventListener("change", (event) => {
     } else if (field === "fixed-share") {
       expense.fixedShares = expenseFixedShares(expense);
       expense.fixedShares[event.target.dataset.member] = parseYuan(event.target.value);
-      if (expenseSplitMode(expense) === "separate") {
-        syncSeparateExpense(currentTrip(), expense);
-      }
       updateExpenseSplitSummary(currentTrip(), Number(expenseIndex), expense);
     } else if (field === "payerId") {
       expense.payerId = event.target.value || null;
@@ -3204,9 +3433,6 @@ $app.addEventListener("input", (event) => {
       if (expense) {
         expense.fixedShares = expenseFixedShares(expense);
         expense.fixedShares[event.target.dataset.member] = parseYuan(event.target.value);
-        if (expenseSplitMode(expense) === "separate") {
-          syncSeparateExpense(currentTrip(), expense);
-        }
         updateExpenseSplitSummary(currentTrip(), Number(expenseIndex), expense);
       }
     } else if (field === "detail-text") {

@@ -237,7 +237,7 @@ void testMixedSplit() {
   CHECK(result.originalNetCents[2] == 20000);
 }
 
-void testMixedSplitSharedSubset() {
+void testMixedSplitIgnoresUnselectedFixedShare() {
   std::vector<ExpenseInput> expenses(1);
   expenses[0].payerIndex = 0;
   expenses[0].amountCents = 10000;
@@ -248,10 +248,10 @@ void testMixedSplitSharedSubset() {
 
   auto result = travel::analyze(expenses, {}, 3);
   CHECK(result.paidTotalCents == 10000);
-  CHECK(result.shouldPayCents[0] == 2000);
-  CHECK(result.shouldPayCents[1] == 4000);
-  CHECK(result.shouldPayCents[2] == 4000);
-  CHECK(result.originalNetCents[0] == 8000);
+  CHECK(result.shouldPayCents[0] == 0);
+  CHECK(result.shouldPayCents[1] == 5000);
+  CHECK(result.shouldPayCents[2] == 5000);
+  CHECK(result.originalNetCents[0] == 10000);
 }
 
 void testMixedSplitFixedExceedsTotal() {
@@ -342,7 +342,7 @@ int main() {
   testPairwise();
   testPairwiseRemainingAfterTransfer();
   testMixedSplit();
-  testMixedSplitSharedSubset();
+  testMixedSplitIgnoresUnselectedFixedShare();
   testMixedSplitFixedExceedsTotal();
   testMixedSplitRoundingToPayer();
   testSeparateSplit();

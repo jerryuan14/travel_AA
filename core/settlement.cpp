@@ -77,11 +77,11 @@ ShareResult computeShares(const ExpenseInput& expense, int memberCount) {
   // 混合分摊：先归入个人固定金额，余下部分按参与成员均摊。
   if (expense.splitMode == 1) {
     long long fixedTotal = 0;
-    for (int index = 0; index < memberCount; ++index) {
-      long long share = index < static_cast<int>(expense.fixedSharesCents.size())
-        ? std::max(0LL, expense.fixedSharesCents[index])
+    for (int member : participants) {
+      long long share = member < static_cast<int>(expense.fixedSharesCents.size())
+        ? std::max(0LL, expense.fixedSharesCents[member])
         : 0;
-      result.shares[index] = share;
+      result.shares[member] = share;
       fixedTotal += share;
     }
 
