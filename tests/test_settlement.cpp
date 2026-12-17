@@ -320,6 +320,79 @@ void testSeparateSplit() {
   }
 }
 
+void testCustomRatio() {
+  std::vector<ExpenseInput> expenses(1);
+  expenses[0].payerIndex = 2;
+  expenses[0].amountCents = 40000;
+  expenses[0].participantIndices = {0, 1, 2};
+  expenses[0].paid = true;
+  expenses[0].splitMode = 1;
+  expenses[0].customInputMode = 1;
+  expenses[0].ratioWeights = {2, 1, 1};
+
+  auto shares = travel::expenseShares(expenses[0], 3);
+  CHECK(shares.size() == 3);
+  CHECK(shares[0] == 20000);
+  CHECK(shares[1] == 10000);
+  CHECK(shares[2] == 10000);
+
+  auto result = travel::analyze(expenses, {}, 3);
+  CHECK(result.paidTotalCents == 40000);
+  CHECK(result.paidCents[2] == 40000);
+  CHECK(result.shouldPayCents[0] == 20000);
+  CHECK(result.shouldPayCents[1] == 10000);
+  CHECK(result.shouldPayCents[2] == 10000);
+}
+
+void testCustomRatioLargestRemainder() {
+  std::vector<ExpenseInput> expenses(1);
+  expenses[0].payerIndex = 1;
+  expenses[0].amountCents = 10001;
+  expenses[0].participantIndices = {0, 1, 2};
+  expenses[0].paid = true;
+  expenses[0].splitMode = 1;
+  expenses[0].customInputMode = 1;
+  expenses[0].ratioWeights = {1, 1, 1};
+
+  auto shares = travel::expenseShares(expenses[0], 3);
+  CHECK(shares[0] == 3334);
+  CHECK(shares[1] == 3334);
+  CHECK(shares[2] == 3333);
+
+  auto result = travel::analyze(expenses, {}, 3);
+  CHECK(result.paidTotalCents == 10001);
+  CHECK(result.shouldPayCents[0] == 3334);
+  CHECK(result.shouldPayCents[1] == 3334);
+  CHECK(result.shouldPayCents[2] == 3333);
+  CHECK(result.originalNetCents[1] == 6667);
+
+  auto pairwise = travel::analyzePairwise(expenses, {}, 3);
+  for (const auto& entry : pairwise) {
+    if (entry.memberA == 0 && entry.memberB == 1) {
+      CHECK(entry.aOwesB == 3334);
+    }
+    if (entry.memberA == 1 && entry.memberB == 2) {
+      CHECK(entry.bOwesA == 3333);
+    }
+  }
+}
+
+void testCustomRatioIgnoresUnselectedWeights() {
+  std::vector<ExpenseInput> expenses(1);
+  expenses[0].payerIndex = 0;
+  expenses[0].amountCents = 10000;
+  expenses[0].participantIndices = {1, 2};
+  expenses[0].paid = true;
+  expenses[0].splitMode = 1;
+  expenses[0].customInputMode = 1;
+  expenses[0].ratioWeights = {99, 2, 3};
+
+  auto shares = travel::expenseShares(expenses[0], 3);
+  CHECK(shares[0] == 0);
+  CHECK(shares[1] == 4000);
+  CHECK(shares[2] == 6000);
+}
+
 void testSplitTotalHelpers() {
   CHECK(travel::expenseTotalCentsForSplit(12000, 0, 0, 3, 0) == 12000);
   CHECK(travel::expenseTotalCentsForSplit(12000, 0, 1, 3, 0) == 36000);
@@ -327,6 +400,7 @@ void testSplitTotalHelpers() {
   CHECK(travel::expenseTotalCentsForSplit(5000, 1, 0, 3, 7000) == 7000);
   CHECK(travel::expenseTotalCentsForSplit(12000, 2, 0, 3, 7000) == 7000);
   CHECK(travel::expensePerPersonCentsForSplit(12000, 1, 0, 3, 3000) == 4000);
+  CHECK(travel::expenseTotalCentsForSplit(12000, 1, 0, 3, 0) == 12000);
 }
 
 }  // namespace
@@ -346,6 +420,9 @@ int main() {
   testMixedSplitFixedExceedsTotal();
   testMixedSplitRoundingToPayer();
   testSeparateSplit();
+  testCustomRatio();
+  testCustomRatioLargestRemainder();
+  testCustomRatioIgnoresUnselectedWeights();
   testSplitTotalHelpers();
   std::cout << "All settlement tests passed.\n";
   return 0;

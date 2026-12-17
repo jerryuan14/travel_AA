@@ -48,6 +48,62 @@ void addEqualShares(long long totalCents,
   }
 }
 
+void addWeightedShares(long long totalCents,
+                       const std::vector<int>& participants,
+                       int payerIndex,
+                       const std::vector<long long>& weights,
+                       std::vector<long long>& shares) {
+  if (totalCents <= 0 || participants.empty()) {
+    return;
+  }
+  long long totalWeight = 0;
+  for (int member : participants) {
+    long long weight = member < static_cast<int>(weights.size())
+      ? std::max(0LL, weights[member])
+      : 0;
+    totalWeight += weight;
+  }
+  if (totalWeight <= 0) {
+    addEqualShares(totalCents, participants, payerIndex, shares);
+    return;
+  }
+
+  std::vector<std::pair<int, long long>> remainders;
+  remainders.reserve(participants.size());
+  long long allocated = 0;
+  for (int member : participants) {
+    long long weight = member < static_cast<int>(weights.size())
+      ? std::max(0LL, weights[member])
+      : 0;
+    long long numerator = totalCents * weight;
+    long long base = numerator / totalWeight;
+    long long remainder = numerator % totalWeight;
+    shares[member] += base;
+    allocated += base;
+    remainders.push_back({member, remainder});
+  }
+
+  std::sort(remainders.begin(), remainders.end(), [&](const auto& left, const auto& right) {
+    if (left.second != right.second) {
+      return left.second > right.second;
+    }
+    if (left.first == payerIndex) {
+      return true;
+    }
+    if (right.first == payerIndex) {
+      return false;
+    }
+    return left.first < right.first;
+  });
+
+  long long leftover = totalCents - allocated;
+  for (long long index = 0;
+       index < leftover && index < static_cast<long long>(remainders.size());
+       ++index) {
+    shares[remainders[static_cast<std::size_t>(index)].first] += 1;
+  }
+}
+
 struct ShareResult {
   long long totalCents = 0;
   std::vector<long long> shares;
@@ -74,8 +130,26 @@ ShareResult computeShares(const ExpenseInput& expense, int memberCount) {
     return result;
   }
 
-  // 混合分摊：先归入个人固定金额，余下部分按参与成员均摊。
+  // 自定义分摊：按比例分配完整总金额，或按个人金额加剩余均分。
   if (expense.splitMode == 1) {
+    if (expense.customInputMode == 1) {
+      result.totalCents = expense.amountCents;
+      if (expense.amountCents == 0) {
+        return result;
+      }
+      if (participants.empty()) {
+        int receiver = validIndex(expense.payerIndex, memberCount) ? expense.payerIndex : 0;
+        result.shares[receiver] += expense.amountCents;
+        return result;
+      }
+      addWeightedShares(expense.amountCents,
+                        participants,
+                        expense.payerIndex,
+                        expense.ratioWeights,
+                        result.shares);
+      return result;
+    }
+
     long long fixedTotal = 0;
     for (int member : participants) {
       long long share = member < static_cast<int>(expense.fixedSharesCents.size())

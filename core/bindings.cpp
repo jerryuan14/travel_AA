@@ -28,7 +28,9 @@ EMSCRIPTEN_BINDINGS(travel_aa_core) {
       .field("participantIndices", &ExpenseInput::participantIndices)
       .field("paid", &ExpenseInput::paid)
       .field("splitMode", &ExpenseInput::splitMode)
-      .field("fixedSharesCents", &ExpenseInput::fixedSharesCents);
+      .field("customInputMode", &ExpenseInput::customInputMode)
+      .field("fixedSharesCents", &ExpenseInput::fixedSharesCents)
+      .field("ratioWeights", &ExpenseInput::ratioWeights);
 
   value_object<CompletedTransferInput>("CompletedTransferInput")
       .field("fromIndex", &CompletedTransferInput::fromIndex)

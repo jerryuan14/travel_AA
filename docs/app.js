@@ -104,6 +104,9 @@ function loadState() {
             if (!expense.fixedShares || typeof expense.fixedShares !== "object") {
               expense.fixedShares = {};
             }
+            if (!expense.ratios || typeof expense.ratios !== "object") {
+              expense.ratios = {};
+            }
             if (!Array.isArray(expense.participantIds)) {
               expense.participantIds = [];
             }
@@ -112,7 +115,8 @@ function loadState() {
               const positiveIds = members
                 .filter((member) => Math.max(0, Number(expense.fixedShares[member.id]) || 0) > 0)
                 .map((member) => member.id);
-              expense.splitMode = "mixed";
+              expense.splitMode = "custom";
+              expense.customInputMode = "amount";
               expense.amountCents = fixedTotal;
               if (positiveIds.length > 0) {
                 expense.participantIds = positiveIds;
@@ -129,8 +133,17 @@ function loadState() {
                   .filter((member) => participantSet.has(member.id))
                   .map((member) => member.id);
               }
-            } else if (expense.splitMode !== "equal") {
+              expense.splitMode = "custom";
+              expense.customInputMode = "amount";
+            } else if (expense.splitMode === "custom") {
+              if (expense.customInputMode !== "ratio") {
+                expense.customInputMode = "amount";
+              }
+            } else {
               expense.splitMode = "equal";
+            }
+            if (expense.customInputMode !== "ratio") {
+              expense.customInputMode = "amount";
             }
             if (expense.amountMode !== "perPerson") {
               expense.amountMode = "total";
@@ -222,18 +235,26 @@ function parseYuan(text) {
 }
 
 function expenseSplitMode(expense) {
-  const mode = expense?.splitMode;
-  return mode === "mixed" || mode === "separate" ? mode : "equal";
+  return expense?.splitMode === "custom" ? "custom" : "equal";
 }
 
 function expenseSplitModeIndex(expense) {
-  const mode = expenseSplitMode(expense);
-  return mode === "mixed" ? 1 : mode === "separate" ? 2 : 0;
+  return expenseSplitMode(expense) === "custom" ? 1 : 0;
+}
+
+function expenseCustomInputMode(expense) {
+  return expense?.customInputMode === "ratio" ? "ratio" : "amount";
 }
 
 function expenseFixedShares(expense) {
   return expense?.fixedShares && typeof expense.fixedShares === "object"
     ? expense.fixedShares
+    : {};
+}
+
+function expenseRatios(expense) {
+  return expense?.ratios && typeof expense.ratios === "object"
+    ? expense.ratios
     : {};
 }
 
@@ -267,6 +288,11 @@ function buildCoreExpenseInput(trip, expense, categoryIndex = -1, timelineIndex 
   for (const member of trip.members) {
     fixedVector.push_back(Math.max(0, Math.round(Number(fixedShares[member.id]) || 0)));
   }
+  const ratios = expenseRatios(expense);
+  const ratioVector = new core.LongLongVector();
+  for (const member of trip.members) {
+    ratioVector.push_back(Math.max(0, Math.round(Number(ratios[member.id]) || 0)));
+  }
   return {
     categoryIndex,
     timelineIndex,
@@ -276,7 +302,9 @@ function buildCoreExpenseInput(trip, expense, categoryIndex = -1, timelineIndex 
     participantIndices: participantVector,
     paid: expense.status === "paid",
     splitMode: expenseSplitModeIndex(expense),
-    fixedSharesCents: fixedVector
+    customInputMode: expenseCustomInputMode(expense) === "ratio" ? 1 : 0,
+    fixedSharesCents: fixedVector,
+    ratioWeights: ratioVector
   };
 }
 
@@ -284,12 +312,15 @@ function expenseTotal(expense) {
   if (!coreReady) {
     return 0;
   }
+  const fixedTotal = expenseSplitMode(expense) === "custom" && expenseCustomInputMode(expense) === "ratio"
+    ? 0
+    : expenseFixedTotalCents(expense);
   return Number(core.expenseTotalCentsForSplit(
     Math.max(0, Number(expense.amountCents) || 0),
     expenseSplitModeIndex(expense),
     expense.amountMode === "perPerson" ? 1 : 0,
     (expense.participantIds || []).length,
-    expenseFixedTotalCents(expense)
+    fixedTotal
   ));
 }
 
@@ -297,12 +328,15 @@ function expensePerPerson(expense) {
   if (!coreReady) {
     return 0;
   }
+  const fixedTotal = expenseSplitMode(expense) === "custom" && expenseCustomInputMode(expense) === "ratio"
+    ? 0
+    : expenseFixedTotalCents(expense);
   return Number(core.expensePerPersonCentsForSplit(
     Math.max(0, Number(expense.amountCents) || 0),
     expenseSplitModeIndex(expense),
     expense.amountMode === "perPerson" ? 1 : 0,
     (expense.participantIds || []).length,
-    expenseFixedTotalCents(expense)
+    fixedTotal
   ));
 }
 
@@ -332,11 +366,8 @@ function expensePriceText(expense, status, detailedPerPerson = false) {
     return status === "paid" ? "免费" : "待定";
   }
   const mode = expenseSplitMode(expense);
-  if (mode === "mixed") {
-    return `${fmtYuan(totalCents)}元（自付均摊）`;
-  }
-  if (mode === "separate") {
-    return `${fmtYuan(totalCents)}元（自付均摊）`;
+  if (mode === "custom") {
+    return `${fmtYuan(totalCents)}元（自定义）`;
   }
   if (expense.amountMode === "perPerson") {
     return detailedPerPerson
@@ -351,18 +382,21 @@ function expensePriceText(expense, status, detailedPerPerson = false) {
 function expenseMetaText(trip, expense) {
   const payer = memberName(trip, expense.payerId);
   const mode = expenseSplitMode(expense);
-  if (mode === "mixed" || mode === "separate") {
-    return `${payer}支付 · ${(expense.participantIds || []).length}人自付均摊`;
+  if (mode === "custom") {
+    return `${payer}支付 · ${(expense.participantIds || []).length}人自定义`;
   }
   return `${payer}支付 · ${(expense.participantIds || []).length}人分摊`;
 }
 
 function expenseSplitSummaryText(trip, expense) {
   const mode = expenseSplitMode(expense);
-  const fixedTotal = expenseSelectedFixedTotalCents(trip, expense);
-  if (mode !== "mixed") {
+  if (mode !== "custom") {
     return "";
   }
+  if (expenseCustomInputMode(expense) === "ratio") {
+    return `合计：${fmtYuan(expenseTotal(expense))}元`;
+  }
+  const fixedTotal = expenseSelectedFixedTotalCents(trip, expense);
   const remaining = (Number(expense.amountCents) || 0) - fixedTotal;
   if (remaining < 0) {
     return `剩余金额：${fmtYuan(remaining)}元`;
@@ -378,6 +412,10 @@ function expenseSplitSummaryText(trip, expense) {
 }
 
 function updateExpenseSplitSummary(trip, index, expense) {
+  if (expenseSplitMode(expense) === "custom" && expenseCustomInputMode(expense) === "ratio") {
+    updateRatioPreviews(trip, index, expense);
+    return;
+  }
   const summary = document.getElementById(`split-summary-${index}`);
   if (!summary) {
     return;
@@ -388,8 +426,29 @@ function updateExpenseSplitSummary(trip, index, expense) {
   summary.textContent = expenseSplitSummaryText(trip, expense);
   summary.classList.toggle(
     "negative",
-    mode === "mixed" && (remaining < 0 || (remaining > 0 && !(expense.participantIds || []).length))
+    mode === "custom" && (remaining < 0 || (remaining > 0 && !(expense.participantIds || []).length))
   );
+}
+
+function updateRatioPreviews(trip, index, expense) {
+  const ratios = expenseRatios(expense);
+  const selected = trip.members.filter((member) => (expense.participantIds || []).includes(member.id));
+  const totalWeight = selected.reduce((sum, member) => {
+    return sum + Math.max(0, Math.round(Number(ratios[member.id]) || 0));
+  }, 0);
+  const shares = totalWeight > 0 ? expenseSharesFor(trip, expense) : trip.members.map(() => 0);
+  for (const member of selected) {
+    const memberIndex = trip.members.findIndex((entry) => entry.id === member.id);
+    const preview = document.getElementById(`ratio-preview-${index}-${member.id}`);
+    if (preview) {
+      preview.textContent = `${fmtYuan(memberIndex >= 0 ? shares[memberIndex] || 0 : 0)}元`;
+    }
+  }
+  const summary = document.getElementById(`split-summary-${index}`);
+  if (summary) {
+    summary.textContent = `合计：${fmtYuan(expenseTotal(expense))}元`;
+    summary.classList.remove("negative");
+  }
 }
 
 function itemPaidState(item) {
@@ -493,7 +552,9 @@ function newExpense(trip, category) {
     amountCents: 0,
     amountMode: "total",
     splitMode: "equal",
+    customInputMode: "amount",
     fixedShares: {},
+    ratios: {},
     participantIds: trip.members.map((member) => member.id),
     payerId: trip.members.length === 1 ? trip.members[0].id : null,
     status: trip.mode === "record" ? "paid" : "unpaid",
@@ -814,7 +875,7 @@ function renderSplitModeInfoModal() {
         <div class="modal-divider"></div>
         <div class="mode-description">
           <p><strong>均摊：</strong>总金额由参与成员平均分摊，可以按总价或人均填写。</p>
-          <p><strong>自付均摊：</strong>先填写参与成员各自承担的金额，剩余金额平均分摊。</p>
+          <p><strong>自定义：</strong>按金额填写时，先填写参与成员各自承担的金额，剩余金额平均分摊；按比例填写时，按成员比例分配完整的总金额。</p>
         </div>
         <button class="btn primary block" style="margin-top:12px" data-action="close-split-mode-info">确定</button>
       </div>
@@ -1014,7 +1075,7 @@ function renderItemCard(trip, item) {
           : expense.status === "paid"
             ? "免费"
             : "待定"
-        : "自付均摊";
+        : "自定义";
       const payerText = expense.payerId ? `${memberName(trip, expense.payerId)}支付` : "未设置支付";
       const showSubName = category.id === "play" && Boolean(expense.subName?.trim());
       const avatars = expenseDisplayMemberIds(trip, expense)
@@ -1248,7 +1309,7 @@ function participantSummaryText(trip, expense) {
 }
 
 function splitModeDisplayName(expense) {
-  return expenseSplitMode(expense) === "mixed" ? "自付均摊" : "均摊";
+  return expenseSplitMode(expense) === "custom" ? "自定义" : "均摊";
 }
 
 function renderPayerSelector(trip, expense, index) {
@@ -1333,6 +1394,7 @@ function renderExpenseEditor(trip, draft, expense, index, isPlay) {
   const expenseCount = draft.expenses.length;
   const showMultiMember = trip.members.length > 1;
   const splitMode = expenseSplitMode(expense);
+  const customInputMode = expenseCustomInputMode(expense);
   const showSubNameRow = isPlay && (expenseCount >= 2 || !expense.subNameRowHidden);
   const showSubNameHide = showSubNameRow && index === 0 && expenseCount === 1;
   const showDeleteExpense = isPlay && expenseCount >= 2;
@@ -1344,6 +1406,9 @@ function renderExpenseEditor(trip, draft, expense, index, isPlay) {
   const selectedMembers = trip.members
     .map((member, memberIndex) => ({ member, memberIndex }))
     .filter(({ member }) => selectedIds.has(member.id));
+  const previewShares = splitMode === "custom" && customInputMode === "ratio"
+    ? expenseSharesFor(trip, expense)
+    : [];
   const fixedShareRows = selectedMembers.map(({ member, memberIndex }) => {
     const shareCents = Math.max(0, Math.round(Number(fixedShares[member.id]) || 0));
     return `
@@ -1356,15 +1421,39 @@ function renderExpenseEditor(trip, draft, expense, index, isPlay) {
         </div>
       </div>`;
   }).join("");
+  const ratios = expenseRatios(expense);
+  const ratioRows = selectedMembers.map(({ member, memberIndex }) => {
+    const hasValue = Object.prototype.hasOwnProperty.call(ratios, member.id);
+    const weight = hasValue ? Math.max(0, Number(ratios[member.id]) || 0) : 1;
+    const share = previewShares[memberIndex] || 0;
+    return `
+      <div class="ratio-row">
+        <span class="avatar" style="background:${memberColor(memberIndex)}">${escapeHtml(member.name.slice(0, 1))}</span>
+        <span class="fixed-share-name">${escapeHtml(member.name)}</span>
+        <input class="input ratio-input" data-field="custom-ratio" data-expense="${index}" data-member="${member.id}" inputmode="numeric" value="${weight}" placeholder="1" aria-label="${escapeHtml(member.name)}比例" />
+        <span class="ratio-preview" id="ratio-preview-${index}-${member.id}">${fmtYuan(share)}元</span>
+      </div>`;
+  }).join("");
   const fixedTotal = expenseSelectedFixedTotalCents(trip, expense);
-  const mixedRemaining = (Number(expense.amountCents) || 0) - fixedTotal;
-  const summaryNeedsAttention = splitMode === "mixed" && (
-    mixedRemaining < 0 || (mixedRemaining > 0 && !(expense.participantIds || []).length)
+  const customRemaining = (Number(expense.amountCents) || 0) - fixedTotal;
+  const summaryNeedsAttention = splitMode === "custom" && customInputMode === "amount" && (
+    customRemaining < 0 || (customRemaining > 0 && !(expense.participantIds || []).length)
   );
-  const fixedShareSection = splitMode === "mixed" ? `
-    <div class="expense-setting-section">
-      <div class="expense-setting-label">个人金额</div>
-      ${selectedMembers.length ? `<div class="fixed-share-list">${fixedShareRows}</div>` : `<div class="muted">请选择参与成员</div>`}
+  const customSection = splitMode === "custom" ? `
+    <div class="expense-setting-section custom-split-section">
+      <div class="expense-setting-label">填写方式</div>
+      <div class="segmented custom-input-mode-control">
+        <button class="${customInputMode === "amount" ? "active" : ""}" data-action="set-custom-input-mode" data-expense="${index}" data-mode="amount">金额</button>
+        <button class="${customInputMode === "ratio" ? "active" : ""}" data-action="set-custom-input-mode" data-expense="${index}" data-mode="ratio">比例</button>
+      </div>
+      <div class="custom-value-title">${customInputMode === "amount" ? "个人金额" : "个人比例"}</div>
+      ${customInputMode === "amount"
+        ? selectedMembers.length
+          ? `<div class="fixed-share-list">${fixedShareRows}</div>`
+          : `<div class="muted">请选择参与成员</div>`
+        : selectedMembers.length
+          ? `<div class="fixed-share-list ratio-list"><div class="ratio-list-head"><span></span><span></span><span>比例</span><span>金额</span></div>${ratioRows}</div>`
+          : `<div class="muted">请选择参与成员</div>`}
       <div id="split-summary-${index}" class="split-summary ${summaryNeedsAttention ? "negative" : ""}">${escapeHtml(expenseSplitSummaryText(trip, expense))}</div>
     </div>
   ` : "";
@@ -1418,7 +1507,7 @@ function renderExpenseEditor(trip, draft, expense, index, isPlay) {
       </div>
       <div class="segmented split-mode-control">
         <button class="${splitMode === "equal" ? "active" : ""}" data-action="set-split-mode" data-expense="${index}" data-mode="equal">均摊</button>
-        <button class="${splitMode === "mixed" ? "active" : ""}" data-action="set-split-mode" data-expense="${index}" data-mode="mixed">自付均摊</button>
+        <button class="${splitMode === "custom" ? "active" : ""}" data-action="set-split-mode" data-expense="${index}" data-mode="custom">自定义</button>
       </div>
     </div>`;
   const pricingSection = splitMode === "equal" ? `
@@ -1445,7 +1534,7 @@ function renderExpenseEditor(trip, draft, expense, index, isPlay) {
       ${participantSection}
       ${statusSection}
       ${pricingSection}
-      ${fixedShareSection}
+      ${customSection}
       ${detailsSection}
       ${deleteButton}
     </div>` : "";
@@ -2417,6 +2506,11 @@ function saveDraftItem() {
     document.querySelectorAll(`[data-field="fixed-share"][data-expense="${index}"]`).forEach((input) => {
       expense.fixedShares[input.dataset.member] = parseYuan(input.value);
     });
+    expense.ratios = expenseRatios(expense);
+    document.querySelectorAll(`[data-field="custom-ratio"][data-expense="${index}"]`).forEach((input) => {
+      const ratio = Number(input.value) || 0;
+      expense.ratios[input.dataset.member] = Math.max(0, ratio);
+    });
     for (const detail of expense.details || []) {
       const detailInput = document.querySelector(`[data-field="detail-text"][data-expense="${index}"][data-detail="${detail.id}"]`);
       if (detailInput) {
@@ -2442,9 +2536,10 @@ function saveDraftItem() {
   for (let expenseIndex = 0; expenseIndex < draft.expenses.length; expenseIndex++) {
     const expense = draft.expenses[expenseIndex];
     const splitMode = expenseSplitMode(expense);
+    const customInputMode = expenseCustomInputMode(expense);
     const fixedTotal = expenseSelectedFixedTotalCents(trip, expense);
     const totalCents = expenseTotal(expense);
-    if (splitMode === "mixed") {
+    if (splitMode === "custom" && customInputMode === "amount") {
       const total = Math.max(0, Number(expense.amountCents) || 0);
       if (fixedTotal > total) {
         showExpenseValidationError(trip, expense, expenseIndex, "个人金额合计不能超过总金额");
@@ -2452,6 +2547,22 @@ function saveDraftItem() {
       }
       if (total > fixedTotal && (expense.participantIds || []).length === 0) {
         showExpenseValidationError(trip, expense, expenseIndex, "请选择参与成员");
+        return;
+      }
+    }
+    if (splitMode === "custom" && customInputMode === "ratio") {
+      const total = Math.max(0, Number(expense.amountCents) || 0);
+      if (total > 0 && (expense.participantIds || []).length === 0) {
+        showExpenseValidationError(trip, expense, expenseIndex, "请选择参与成员");
+        return;
+      }
+      const ratios = expenseRatios(expense);
+      const invalidRatio = (expense.participantIds || []).some((memberId) => {
+        const weight = Number(ratios[memberId]);
+        return !Number.isInteger(weight) || weight <= 0;
+      });
+      if (invalidRatio) {
+        showExpenseValidationError(trip, expense, expenseIndex, "比例必须为正整数");
         return;
       }
     }
@@ -2464,7 +2575,7 @@ function saveDraftItem() {
       showExpenseValidationError(trip, expense, expenseIndex, "请选择付款人");
       return;
     }
-    if (expense.status === "paid" && !hasAssignedShare) {
+    if (expense.status === "paid" && !hasAssignedShare && !(splitMode === "custom" && totalCents === 0)) {
       showExpenseValidationError(trip, expense, expenseIndex, "已支付的项目需要至少一位参与成员");
       return;
     }
@@ -2477,23 +2588,30 @@ function saveDraftItem() {
     draft.expenses[0].subName = "";
   }
   for (const expense of draft.expenses) {
-    const splitMode = expenseSplitMode(expense) === "separate" ? "mixed" : expenseSplitMode(expense);
+    const splitMode = expenseSplitMode(expense);
     expense.splitMode = splitMode;
+    expense.customInputMode = expenseCustomInputMode(expense);
     const selected = new Set(expense.participantIds || []);
     expense.participantIds = trip.members
       .filter((member) => selected.has(member.id))
       .map((member) => member.id);
     const normalizedShares = {};
+    const normalizedRatios = {};
     for (const member of trip.members) {
-      if (splitMode === "mixed" && !selected.has(member.id)) {
+      if (!selected.has(member.id)) {
         continue;
       }
       const cents = Math.max(0, Math.round(Number(expenseFixedShares(expense)[member.id]) || 0));
       if (cents > 0) {
         normalizedShares[member.id] = cents;
       }
+      const ratio = Math.max(0, Math.floor(Number(expenseRatios(expense)[member.id]) || 0));
+      if (ratio > 0) {
+        normalizedRatios[member.id] = ratio;
+      }
     }
     expense.fixedShares = normalizedShares;
+    expense.ratios = normalizedRatios;
     if (splitMode === "equal" && expense.amountMode !== "perPerson") {
       expense.amountMode = "total";
     } else if (splitMode !== "equal") {
@@ -2560,27 +2678,55 @@ function addExpense() {
 
 function setExpenseSplitMode(trip, index, mode) {
   const expense = state.draft?.expenses[index];
-  if (!trip || !expense || !["equal", "mixed"].includes(mode)) {
+  if (!trip || !expense || !["equal", "custom"].includes(mode)) {
     return;
   }
   const previous = expenseSplitMode(expense);
   if (previous === mode) {
     return;
   }
-  if (mode === "mixed") {
+  if (mode === "custom") {
     if (expense.amountMode === "perPerson") {
       expense.amountCents = 0;
       state.amountFlashExpenseId = expense.id;
     }
     expense.amountMode = "total";
-    expense.splitMode = mode;
+    expense.splitMode = "custom";
+    if (expenseCustomInputMode(expense) === "ratio") {
+      expense.ratios = expenseRatios(expense);
+      for (const member of trip.members) {
+        if ((expense.participantIds || []).includes(member.id) &&
+            Math.max(0, Math.round(Number(expense.ratios[member.id]) || 0)) <= 0) {
+          expense.ratios[member.id] = 1;
+        }
+      }
+    }
   } else {
     expense.amountMode = "total";
     if ((expense.participantIds || []).length === 0) {
       expense.participantIds = trip.members.map((member) => member.id);
     }
-    expense.splitMode = mode;
+    expense.splitMode = "equal";
   }
+  renderItemForm(true);
+}
+
+function setExpenseCustomInputMode(trip, index, mode) {
+  const expense = state.draft?.expenses[index];
+  if (!trip || !expense || !["amount", "ratio"].includes(mode) ||
+      expenseSplitMode(expense) !== "custom") {
+    return;
+  }
+  if (mode === "ratio") {
+    expense.ratios = expenseRatios(expense);
+    for (const member of trip.members) {
+      if ((expense.participantIds || []).includes(member.id) &&
+          Math.max(0, Math.round(Number(expense.ratios[member.id]) || 0)) <= 0) {
+        expense.ratios[member.id] = 1;
+      }
+    }
+  }
+  expense.customInputMode = mode;
   renderItemForm(true);
 }
 
@@ -3043,6 +3189,8 @@ $app.addEventListener("click", (event) => {
     renderItemForm(true);
   } else if (action === "set-split-mode") {
     setExpenseSplitMode(trip, Number(target.dataset.expense), target.dataset.mode);
+  } else if (action === "set-custom-input-mode") {
+    setExpenseCustomInputMode(trip, Number(target.dataset.expense), target.dataset.mode);
   } else if (action === "set-mode") {
     const expense = state.draft.expenses[Number(target.dataset.expense)];
     expense.amountMode = target.dataset.mode;
@@ -3073,12 +3221,21 @@ $app.addEventListener("click", (event) => {
     const selected = new Set(expense.participantIds || []);
     if (selected.has(memberId)) {
       selected.delete(memberId);
-      if (expenseSplitMode(expense) === "mixed") {
-        expense.fixedShares = expenseFixedShares(expense);
-        delete expense.fixedShares[memberId];
+      if (expenseSplitMode(expense) === "custom") {
+        if (expenseCustomInputMode(expense) === "ratio") {
+          expense.ratios = expenseRatios(expense);
+          delete expense.ratios[memberId];
+        } else {
+          expense.fixedShares = expenseFixedShares(expense);
+          delete expense.fixedShares[memberId];
+        }
       }
     } else {
       selected.add(memberId);
+      if (expenseSplitMode(expense) === "custom" && expenseCustomInputMode(expense) === "ratio") {
+        expense.ratios = expenseRatios(expense);
+        expense.ratios[memberId] = 1;
+      }
     }
     expense.participantIds = currentTripValue.members
       .filter((member) => selected.has(member.id))
@@ -3318,6 +3475,10 @@ $app.addEventListener("change", (event) => {
       expense.fixedShares = expenseFixedShares(expense);
       expense.fixedShares[event.target.dataset.member] = parseYuan(event.target.value);
       updateExpenseSplitSummary(currentTrip(), Number(expenseIndex), expense);
+    } else if (field === "custom-ratio") {
+      expense.ratios = expenseRatios(expense);
+      expense.ratios[event.target.dataset.member] = Math.max(0, Number(event.target.value) || 0);
+      updateExpenseSplitSummary(currentTrip(), Number(expenseIndex), expense);
     } else if (field === "payerId") {
       expense.payerId = event.target.value || null;
     } else if (field === "subName") {
@@ -3433,6 +3594,13 @@ $app.addEventListener("input", (event) => {
       if (expense) {
         expense.fixedShares = expenseFixedShares(expense);
         expense.fixedShares[event.target.dataset.member] = parseYuan(event.target.value);
+        updateExpenseSplitSummary(currentTrip(), Number(expenseIndex), expense);
+      }
+    } else if (field === "custom-ratio" && expenseIndex !== undefined) {
+      const expense = state.draft.expenses[Number(expenseIndex)];
+      if (expense) {
+        expense.ratios = expenseRatios(expense);
+        expense.ratios[event.target.dataset.member] = Math.max(0, Number(event.target.value) || 0);
         updateExpenseSplitSummary(currentTrip(), Number(expenseIndex), expense);
       }
     } else if (field === "detail-text") {

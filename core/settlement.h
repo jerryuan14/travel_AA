@@ -35,8 +35,10 @@ struct ExpenseInput {
   int amountMode = 0;
   std::vector<int> participantIndices;
   bool paid = false;
-  int splitMode = 0;  // 0=均摊, 1=个人固定金额+剩余均摊, 2=各自承担
+  int splitMode = 0;  // 0=均摊, 1=自定义, 2=旧版各自承担
+  int customInputMode = 0;  // 0=金额, 1=比例
   std::vector<long long> fixedSharesCents;
+  std::vector<long long> ratioWeights;
 };
 
 struct CompletedTransferInput {

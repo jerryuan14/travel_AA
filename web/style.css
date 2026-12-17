@@ -430,6 +430,22 @@ button {
   font-size: 13px;
 }
 
+.custom-input-mode-control button {
+  padding: 0 14px;
+  font-size: 13px;
+}
+
+.custom-value-title {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.custom-split-section .fixed-share-list {
+  margin-top: 6px;
+}
+
 .expense-editor {
   padding: 12px;
   border: 1px solid var(--line);
@@ -505,6 +521,56 @@ button {
   min-height: 34px;
   padding: 5px 7px;
   text-align: right;
+}
+
+.ratio-list-head,
+.ratio-row {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) 56px 82px;
+  align-items: center;
+  gap: 8px;
+}
+
+.ratio-list-head {
+  padding: 0 0 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ratio-list-head span:nth-child(3),
+.ratio-list-head span:nth-child(4) {
+  text-align: center;
+}
+
+.ratio-row {
+  padding: 7px 0;
+  border-bottom: 1px dashed var(--line);
+}
+
+.ratio-row:last-child {
+  border-bottom: 0;
+}
+
+.ratio-row .avatar {
+  width: 26px;
+  height: 26px;
+  font-size: 11px;
+}
+
+.ratio-input {
+  width: 56px;
+  min-height: 34px;
+  padding: 5px 4px;
+  text-align: center;
+}
+
+.ratio-preview {
+  text-align: right;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .split-summary {
