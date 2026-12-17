@@ -1,6 +1,7 @@
 "use strict";
 
 const STORAGE_KEY = "travel_aa_state_v1";
+const CORE_WASM_URL = "./core.wasm?v=14";
 
 const CATEGORIES = [
   { id: "play", name: "游玩", color: "#0f766e", icon: "mountain", presets: ["景点", "乐园", "演唱会", "展会", "KTV", "电影", "桌游", "电玩", "手工", "团建", "运动"], subPresets: ["门票", "观光车", "索道", "景区项目", "旅拍", "导览", "装备租赁", "停车"] },
@@ -55,7 +56,8 @@ const state = {
   memberModal: null,
   expandedExpenseId: null,
   splitModeInfoOpen: false,
-  openParticipantDropdown: null,
+  memberDropdown: null,
+  dropdownScrollTop: 0,
   amountFlashExpenseId: null,
   detailDeleteConfirm: null,
   dayTabsScrollLeft: 0,
@@ -1204,6 +1206,16 @@ function renderTimeField(draft, mode, label) {
     </div>`;
 }
 
+function captureMemberDropdownScroll(target) {
+  const menu = target.closest(".member-dropdown-menu");
+  return menu ? menu.scrollTop : 0;
+}
+
+function renderItemFormWithDropdownScroll(scrollTop) {
+  state.dropdownScrollTop = Math.max(0, Number(scrollTop) || 0);
+  renderItemForm(true);
+}
+
 function renderItemForm(preserveScroll = false) {
   const scrollY = window.scrollY;
   const trip = currentTrip();
@@ -1273,6 +1285,33 @@ function renderItemForm(preserveScroll = false) {
       ${state.detailDeleteConfirm ? renderDetailDeleteModal() : ""}
       ${state.splitModeInfoOpen ? renderSplitModeInfoModal() : ""}
     </div>`;
+  if (state.memberDropdown) {
+    const dropdown = state.memberDropdown;
+    const restoreScroll = state.dropdownScrollTop;
+    state.dropdownScrollTop = 0;
+    requestAnimationFrame(() => {
+      const menu = [...document.querySelectorAll(".member-dropdown-menu")]
+        .find((entry) => entry.dataset.expenseId === dropdown.expenseId &&
+          entry.dataset.dropdownType === dropdown.type);
+      if (!menu) {
+        return;
+      }
+      if (dropdown.type === "payer" && dropdown.alignSelected) {
+        const active = menu.querySelector(".member-dropdown-option.active");
+        if (active) {
+          const menuRect = menu.getBoundingClientRect();
+          const activeRect = active.getBoundingClientRect();
+          if (activeRect.top < menuRect.top || activeRect.bottom > menuRect.bottom) {
+            menu.scrollTop += activeRect.top - menuRect.top -
+              (menu.clientHeight - activeRect.height) / 2;
+          }
+        }
+        dropdown.alignSelected = false;
+      } else {
+        menu.scrollTop = restoreScroll;
+      }
+    });
+  }
   if (state.timePicker?.showManual) {
     const input = document.getElementById("time-manual");
     input?.focus({ preventScroll: true });
@@ -1320,12 +1359,41 @@ function renderPayerSelector(trip, expense, index) {
     }).join("");
     return `<div class="participant-row">${chips}</div>`;
   }
-  const options = trip.members.map((member) => `
-    <option value="${member.id}" ${expense.payerId === member.id ? "selected" : ""}>${escapeHtml(member.name)}</option>`).join("");
-  return `<select class="select" data-field="payerId" data-expense="${index}">
-    <option value="">请选择付款人</option>
-    ${options}
-  </select>`;
+  const dropdown = state.memberDropdown;
+  const open = dropdown?.expenseId === expense.id && dropdown?.type === "payer";
+  const payer = trip.members.find((member) => member.id === expense.payerId);
+  const payerIndex = payer ? trip.members.findIndex((member) => member.id === payer.id) : -1;
+  const triggerContent = payer
+    ? `<span class="member-dropdown-selected"><span class="avatar" style="width:24px;height:24px;font-size:11px;background:${memberColor(payerIndex)}">${escapeHtml(payer.name.slice(0, 1))}</span><span>${escapeHtml(payer.name)}</span></span>`
+    : `<span class="member-dropdown-placeholder">请选择付款人</span>`;
+  const options = trip.members.map((member, memberIndex) => {
+    const active = expense.payerId === member.id;
+    return `<button class="member-dropdown-option ${active ? "active" : ""}" data-action="select-payer" data-expense="${index}" data-member="${member.id}">
+      <span class="member-dropdown-option-main">
+        <span class="avatar" style="width:24px;height:24px;font-size:11px;background:${memberColor(memberIndex)}">${escapeHtml(member.name.slice(0, 1))}</span>
+        <span>${escapeHtml(member.name)}</span>
+      </span>
+      ${active ? icon("check", 16) : ""}
+    </button>`;
+  }).join("");
+  return `
+    <div class="member-dropdown payer-dropdown">
+      <button class="input member-dropdown-trigger" data-action="toggle-payer-dropdown" data-expense="${index}" data-expense-id="${expense.id}" aria-expanded="${open ? "true" : "false"}">
+        ${triggerContent}
+        ${icon("chevron", 16)}
+      </button>
+      ${open ? `<div class="member-dropdown-menu" data-expense-id="${expense.id}" data-dropdown-type="payer">
+        <button class="member-dropdown-option ${!expense.payerId ? "active" : ""}" data-action="select-payer" data-expense="${index}" data-member="">
+          <span class="member-dropdown-option-main">
+            <span class="member-dropdown-placeholder-icon">${icon("users", 16)}</span>
+            <span>请选择付款人</span>
+          </span>
+          ${!expense.payerId ? icon("check", 16) : ""}
+        </button>
+        <div class="member-dropdown-divider"></div>
+        ${options}
+      </div>` : ""}
+    </div>`;
 }
 
 function renderParticipantSelector(trip, expense, index) {
@@ -1338,7 +1406,9 @@ function renderParticipantSelector(trip, expense, index) {
     return `<div class="participant-row">${chips}</div>`;
   }
 
-  const open = state.openParticipantDropdown === expense.id;
+  const dropdown = state.memberDropdown;
+  const open = dropdown?.expenseId === expense.id && dropdown?.type === "participant";
+  const allSelected = trip.members.length > 0 && trip.members.every((member) => selected.has(member.id));
   const options = trip.members.map((member, memberIndex) => {
     const active = selected.has(member.id);
     return `<button class="member-dropdown-option ${active ? "active" : ""}" data-action="toggle-participant" data-expense="${index}" data-member="${member.id}">
@@ -1355,7 +1425,17 @@ function renderParticipantSelector(trip, expense, index) {
         <span>${escapeHtml(participantSummaryText(trip, expense))}</span>
         ${icon("chevron", 16)}
       </button>
-      ${open ? `<div class="member-dropdown-menu">${options}</div>` : ""}
+      ${open ? `<div class="member-dropdown-menu" data-expense-id="${expense.id}" data-dropdown-type="participant">
+        <button class="member-dropdown-option member-dropdown-all ${allSelected ? "active" : ""}" data-action="toggle-all-participants" data-expense="${index}">
+          <span class="member-dropdown-option-main">
+            <span class="member-dropdown-all-icon">${icon("users", 16)}</span>
+            <span>全选</span>
+          </span>
+          ${allSelected ? icon("check", 16) : ""}
+        </button>
+        <div class="member-dropdown-divider"></div>
+        ${options}
+      </div>` : ""}
     </div>`;
 }
 
@@ -2457,7 +2537,8 @@ function openItemForm(itemId, dayIndex, context = {}) {
   state.draft = draft;
   state.expandedExpenseId = null;
   state.splitModeInfoOpen = false;
-  state.openParticipantDropdown = null;
+  state.memberDropdown = null;
+  state.dropdownScrollTop = 0;
   state.amountFlashExpenseId = null;
   state.detailDeleteConfirm = null;
   state.view = "item";
@@ -2467,7 +2548,7 @@ function openItemForm(itemId, dayIndex, context = {}) {
 function showExpenseValidationError(trip, expense, index, message) {
   if (trip.members.length > 1) {
     state.expandedExpenseId = expense.id;
-    state.openParticipantDropdown = null;
+    state.memberDropdown = null;
     renderItemForm(true);
     requestAnimationFrame(() => {
       document.querySelector(`[data-expense-editor="${index}"]`)?.scrollIntoView({
@@ -2645,7 +2726,8 @@ function saveDraftItem() {
   state.draft = null;
   state.expandedExpenseId = null;
   state.splitModeInfoOpen = false;
-  state.openParticipantDropdown = null;
+  state.memberDropdown = null;
+  state.dropdownScrollTop = 0;
   state.amountFlashExpenseId = null;
   state.detailDeleteConfirm = null;
   state.view = "trip";
@@ -2662,7 +2744,8 @@ function setCategory(categoryId) {
   draft.expenses = [newExpense(trip, category)];
   state.expandedExpenseId = null;
   state.splitModeInfoOpen = false;
-  state.openParticipantDropdown = null;
+  state.memberDropdown = null;
+  state.dropdownScrollTop = 0;
   state.amountFlashExpenseId = null;
   render();
 }
@@ -2672,7 +2755,7 @@ function addExpense() {
   const category = categoryById(state.draft.categoryId);
   state.draft.expenses.push(newExpense(trip, category));
   state.expandedExpenseId = null;
-  state.openParticipantDropdown = null;
+  state.memberDropdown = null;
   render();
 }
 
@@ -2751,7 +2834,7 @@ function removeExpense(index) {
   }
   state.draft.expenses.splice(index, 1);
   state.expandedExpenseId = null;
-  state.openParticipantDropdown = null;
+  state.memberDropdown = null;
   render();
 }
 
@@ -3128,7 +3211,8 @@ $app.addEventListener("click", (event) => {
     state.draft = null;
     state.expandedExpenseId = null;
     state.splitModeInfoOpen = false;
-    state.openParticipantDropdown = null;
+    state.memberDropdown = null;
+    state.dropdownScrollTop = 0;
     state.amountFlashExpenseId = null;
     state.detailDeleteConfirm = null;
     state.view = "trip";
@@ -3142,7 +3226,8 @@ $app.addEventListener("click", (event) => {
       state.draft = null;
       state.expandedExpenseId = null;
       state.splitModeInfoOpen = false;
-      state.openParticipantDropdown = null;
+      state.memberDropdown = null;
+      state.dropdownScrollTop = 0;
       state.amountFlashExpenseId = null;
       state.detailDeleteConfirm = null;
       saveState();
@@ -3170,14 +3255,53 @@ $app.addEventListener("click", (event) => {
   } else if (action === "toggle-expense-settings") {
     const expenseId = target.dataset.expenseId;
     state.expandedExpenseId = state.expandedExpenseId === expenseId ? null : expenseId;
-    state.openParticipantDropdown = null;
+    state.memberDropdown = null;
     renderItemForm(true);
   } else if (action === "toggle-participant-dropdown") {
     const expenseId = target.dataset.expenseId;
-    state.openParticipantDropdown = state.openParticipantDropdown === expenseId ? null : expenseId;
+    const same = state.memberDropdown?.expenseId === expenseId &&
+      state.memberDropdown?.type === "participant";
+    state.memberDropdown = same ? null : { expenseId, type: "participant", alignSelected: false };
+    state.dropdownScrollTop = 0;
     renderItemForm(true);
+  } else if (action === "toggle-payer-dropdown") {
+    const expenseId = target.dataset.expenseId;
+    const same = state.memberDropdown?.expenseId === expenseId &&
+      state.memberDropdown?.type === "payer";
+    state.memberDropdown = same ? null : { expenseId, type: "payer", alignSelected: true };
+    state.dropdownScrollTop = 0;
+    renderItemForm(true);
+  } else if (action === "select-payer") {
+    const expense = state.draft.expenses[Number(target.dataset.expense)];
+    expense.payerId = target.dataset.member || null;
+    state.memberDropdown = null;
+    state.dropdownScrollTop = 0;
+    renderItemForm(true);
+  } else if (action === "toggle-all-participants") {
+    const currentTripValue = currentTrip();
+    const expense = state.draft.expenses[Number(target.dataset.expense)];
+    const allSelected = currentTripValue.members.length > 0 &&
+      currentTripValue.members.every((member) => (expense.participantIds || []).includes(member.id));
+    if (allSelected) {
+      expense.participantIds = [];
+      if (expenseSplitMode(expense) === "custom") {
+        expense.fixedShares = {};
+        expense.ratios = {};
+      }
+    } else {
+      expense.participantIds = currentTripValue.members.map((member) => member.id);
+      if (expenseSplitMode(expense) === "custom" && expenseCustomInputMode(expense) === "ratio") {
+        expense.ratios = expenseRatios(expense);
+        for (const member of currentTripValue.members) {
+          if (Math.max(0, Math.round(Number(expense.ratios[member.id]) || 0)) <= 0) {
+            expense.ratios[member.id] = 1;
+          }
+        }
+      }
+    }
+    renderItemFormWithDropdownScroll(captureMemberDropdownScroll(target));
   } else if (action === "open-split-mode-info") {
-    state.openParticipantDropdown = null;
+    state.memberDropdown = null;
     state.splitModeInfoOpen = true;
     renderItemForm(true);
   } else if (action === "close-split-mode-info") {
@@ -3240,7 +3364,7 @@ $app.addEventListener("click", (event) => {
     expense.participantIds = currentTripValue.members
       .filter((member) => selected.has(member.id))
       .map((member) => member.id);
-    renderItemForm(true);
+    renderItemFormWithDropdownScroll(captureMemberDropdownScroll(target));
   } else if (action === "open-time-picker") {
     if (state.timePicker?.mode === target.dataset.mode) {
       openTimePicker(target.dataset.mode, true);
@@ -3451,13 +3575,14 @@ document.addEventListener("pointerdown", (event) => {
 }, true);
 
 document.addEventListener("pointerdown", (event) => {
-  if (!state.openParticipantDropdown) {
+  if (!state.memberDropdown) {
     return;
   }
   if (event.target.closest(".member-dropdown")) {
     return;
   }
-  state.openParticipantDropdown = null;
+  state.memberDropdown = null;
+  state.dropdownScrollTop = 0;
   document.querySelectorAll(".member-dropdown-menu").forEach((menu) => menu.remove());
   document.querySelectorAll('.member-dropdown-trigger[aria-expanded="true"]').forEach((trigger) => {
     trigger.setAttribute("aria-expanded", "false");
@@ -3983,7 +4108,9 @@ async function init() {
   loadState();
   try {
     if (typeof createCore === "function") {
-      core = await createCore();
+      core = await createCore({
+        locateFile: (path) => path.endsWith(".wasm") ? CORE_WASM_URL : path
+      });
       coreReady = true;
     } else {
       throw new Error("createCore is not available");

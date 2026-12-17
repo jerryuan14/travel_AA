@@ -729,6 +729,34 @@ button {
   transform: rotate(180deg);
 }
 
+.member-dropdown-selected {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.member-dropdown-selected .avatar {
+  width: 24px;
+  height: 24px;
+  font-size: 11px;
+}
+
+.member-dropdown-placeholder {
+  color: var(--muted);
+}
+
+.member-dropdown-placeholder-icon,
+.member-dropdown-all-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+
 .member-dropdown-menu {
   position: absolute;
   top: calc(100% + 4px);
@@ -766,6 +794,17 @@ button {
 .member-dropdown-option.active {
   background: var(--primary-soft);
   color: var(--primary);
+}
+
+.member-dropdown-all {
+  color: var(--primary);
+  font-weight: 700;
+}
+
+.member-dropdown-divider {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--line);
 }
 
 .member-dropdown-option-main {
