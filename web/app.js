@@ -1,7 +1,7 @@
 "use strict";
 
 const STORAGE_KEY = "travel_aa_state_v1";
-const CORE_WASM_URL = "./core.wasm?v=14";
+const CORE_WASM_URL = "./core.wasm?v=15";
 
 const CATEGORIES = [
   { id: "play", name: "游玩", color: "#0f766e", icon: "mountain", presets: ["景点", "乐园", "演唱会", "展会", "KTV", "电影", "桌游", "电玩", "手工", "团建", "运动"], subPresets: ["门票", "观光车", "索道", "景区项目", "旅拍", "导览", "装备租赁", "停车"] },
@@ -102,6 +102,11 @@ function loadState() {
         trip.completedTransfers = Array.isArray(trip.completedTransfers) ? trip.completedTransfers : [];
         const members = Array.isArray(trip.members) ? trip.members : [];
         (trip.items || []).forEach((item) => {
+          item.anchorBeforeId = item.anchorBeforeId || null;
+          item.anchorAfterId = item.anchorAfterId || null;
+          item.gapLocked = Boolean(item.gapLocked);
+          item.gapStartTime = item.gapStartTime || null;
+          item.gapEndTime = item.gapEndTime || null;
           (item.expenses || []).forEach((expense) => {
             if (!expense.fixedShares || typeof expense.fixedShares !== "object") {
               expense.fixedShares = {};
@@ -576,6 +581,10 @@ function newItem(trip, dayIndex) {
     startTime: "",
     endTime: "",
     anchorBeforeId: null,
+    anchorAfterId: null,
+    gapLocked: false,
+    gapStartTime: null,
+    gapEndTime: null,
     expenses: [newExpense(trip, category)]
   };
 }
@@ -664,12 +673,24 @@ function categoryIcon(categoryId, size = 18) {
   return `<span class="category-icon" style="color:${category.color}">${icon(category.icon || "grid", size)}</span>`;
 }
 
+function itemTimeInterval(item) {
+  const start = item.startTime || item.endTime || "";
+  const end = item.endTime || item.startTime || "";
+  return start ? { start, end } : null;
+}
+
 function itemHasTime(item) {
-  return Boolean(item.startTime || item.endTime);
+  return Boolean(itemTimeInterval(item));
 }
 
 function itemKnownTimes(item) {
-  return [item.startTime, item.endTime].filter(Boolean).sort();
+  const interval = itemTimeInterval(item);
+  if (!interval) {
+    return [];
+  }
+  return interval.start === interval.end
+    ? [interval.start]
+    : [interval.start, interval.end];
 }
 
 function itemHasCompleteTime(item) {
@@ -677,7 +698,7 @@ function itemHasCompleteTime(item) {
 }
 
 function itemReferenceTime(item) {
-  return item.startTime || item.endTime || "";
+  return itemTimeInterval(item)?.start || "";
 }
 
 function floorMinutesTo5(time) {
@@ -706,26 +727,244 @@ function orderItemsForDay(trip, dayIndex) {
 }
 
 function orderDayItems(dayItems) {
-  const timed = dayItems
-    .filter((item) => itemKnownTimes(item).length > 0)
-    .slice()
-    .sort((a, b) => itemReferenceTime(a).localeCompare(itemReferenceTime(b)));
-  const untimed = dayItems.filter((item) => itemKnownTimes(item).length === 0);
-  const ordered = timed.slice();
-
-  for (const item of untimed) {
-    if (item.anchorBeforeId) {
-      const anchorIndex = ordered.findIndex((entry) => entry.id === item.anchorBeforeId);
-      if (anchorIndex >= 0) {
-        ordered.splice(anchorIndex, 0, item);
-      } else {
-        ordered.push(item);
+  const indexById = new Map(dayItems.map((item, index) => [item.id, index]));
+  const intervalById = new Map(dayItems.map((item) => [item.id, itemTimeInterval(item)]));
+  const getIndex = (item) => indexById.get(item.id) ?? Number.MAX_SAFE_INTEGER;
+  const hasValidAnchor = (item, targetId) =>
+    Boolean(targetId && targetId !== item.id && indexById.has(targetId));
+  const isAnchored = (item) => {
+    const hasAnchor = hasValidAnchor(item, item.anchorAfterId) ||
+      hasValidAnchor(item, item.anchorBeforeId);
+    if (!hasAnchor) {
+      return false;
+    }
+    return !intervalById.get(item.id) || Boolean(item.gapLocked);
+  };
+  const compareTimed = (a, b) => {
+    const left = intervalById.get(a.id);
+    const right = intervalById.get(b.id);
+    if (left && !right) {
+      return -1;
+    }
+    if (!left && right) {
+      return 1;
+    }
+    if (left && right) {
+      const byStart = left.start.localeCompare(right.start);
+      if (byStart !== 0) {
+        return byStart;
       }
-    } else {
-      ordered.push(item);
+      const byEnd = left.end.localeCompare(right.end);
+      if (byEnd !== 0) {
+        return byEnd;
+      }
+    }
+    return getIndex(a) - getIndex(b);
+  };
+
+  const freeTimed = dayItems
+    .filter((item) => intervalById.get(item.id) && !isAnchored(item))
+    .slice()
+    .sort(compareTimed);
+  const unanchoredUntimed = dayItems.filter((item) => !intervalById.get(item.id) && !isAnchored(item));
+  const roots = [...freeTimed, ...unanchoredUntimed];
+  const childrenBefore = new Map();
+  const childrenAfter = new Map();
+
+  for (const item of dayItems) {
+    if (!isAnchored(item)) {
+      continue;
+    }
+    const afterId = hasValidAnchor(item, item.anchorAfterId) ? item.anchorAfterId : null;
+    const beforeId = hasValidAnchor(item, item.anchorBeforeId) ? item.anchorBeforeId : null;
+    if (afterId) {
+      if (!childrenAfter.has(afterId)) {
+        childrenAfter.set(afterId, []);
+      }
+      childrenAfter.get(afterId).push(item);
+    } else if (beforeId) {
+      if (!childrenBefore.has(beforeId)) {
+        childrenBefore.set(beforeId, []);
+      }
+      childrenBefore.get(beforeId).push(item);
     }
   }
+
+  const compareSiblings = (a, b) => {
+    if (a.anchorBeforeId === b.id) {
+      return -1;
+    }
+    if (b.anchorBeforeId === a.id) {
+      return 1;
+    }
+    if (a.anchorAfterId === b.id) {
+      return 1;
+    }
+    if (b.anchorAfterId === a.id) {
+      return -1;
+    }
+    const left = intervalById.get(a.id);
+    const right = intervalById.get(b.id);
+    if (a.gapLocked && b.gapLocked && left && right) {
+      const byStart = left.start.localeCompare(right.start);
+      if (byStart !== 0) {
+        return byStart;
+      }
+      const byEnd = left.end.localeCompare(right.end);
+      if (byEnd !== 0) {
+        return byEnd;
+      }
+    }
+    return getIndex(a) - getIndex(b);
+  };
+
+  for (const list of [...childrenBefore.values(), ...childrenAfter.values()]) {
+    list.sort(compareSiblings);
+  }
+
+  const ordered = [];
+  const visited = new Set();
+  const visiting = new Set();
+  const visit = (item) => {
+    if (visited.has(item.id) || visiting.has(item.id)) {
+      return;
+    }
+    visiting.add(item.id);
+    for (const child of childrenBefore.get(item.id) || []) {
+      visit(child);
+    }
+    ordered.push(item);
+    visited.add(item.id);
+    for (const child of childrenAfter.get(item.id) || []) {
+      visit(child);
+    }
+    visiting.delete(item.id);
+  };
+
+  for (const item of roots) {
+    visit(item);
+  }
+  const remaining = dayItems
+    .filter((item) => !visited.has(item.id))
+    .slice()
+    .sort(compareTimed);
+  for (const item of remaining) {
+    visit(item);
+  }
   return ordered;
+}
+
+function findGapBounds(orderedItems, insertionIndex) {
+  let gapStart = null;
+  let gapEnd = null;
+  for (let index = insertionIndex - 1; index >= 0; index--) {
+    const interval = itemTimeInterval(orderedItems[index]);
+    if (interval) {
+      gapStart = interval.end;
+      break;
+    }
+  }
+  for (let index = insertionIndex; index < orderedItems.length; index++) {
+    const interval = itemTimeInterval(orderedItems[index]);
+    if (interval) {
+      gapEnd = interval.start;
+      break;
+    }
+  }
+  return { gapStart, gapEnd };
+}
+
+function isItemTimeWithinGap(item) {
+  const interval = itemTimeInterval(item);
+  if (!interval) {
+    return true;
+  }
+  if (item.gapStartTime && interval.start < item.gapStartTime) {
+    return false;
+  }
+  if (item.gapEndTime && interval.end > item.gapEndTime) {
+    return false;
+  }
+  return true;
+}
+
+function clearGapPlacement(item) {
+  item.gapLocked = false;
+  item.anchorAfterId = null;
+  item.anchorBeforeId = null;
+  item.gapStartTime = null;
+  item.gapEndTime = null;
+}
+
+function findDraftTimedNeighbors(trip, draft) {
+  const others = trip.items.filter((item) =>
+    item.dayIndex === draft.dayIndex && item.id !== draft.id
+  );
+  let draftForOrder = draft;
+  if (itemHasTime(draft) && draft.gapLocked && !isItemTimeWithinGap(draft)) {
+    draftForOrder = {
+      ...draft,
+      gapLocked: false,
+      anchorAfterId: null,
+      anchorBeforeId: null
+    };
+  }
+  const ordered = orderDayItems([...others, draftForOrder]);
+  const draftIndex = ordered.findIndex((item) => item.id === draft.id);
+  let previous = null;
+  let next = null;
+  for (let index = draftIndex - 1; index >= 0; index--) {
+    if (itemTimeInterval(ordered[index])) {
+      previous = ordered[index];
+      break;
+    }
+  }
+  for (let index = draftIndex + 1; index < ordered.length; index++) {
+    if (itemTimeInterval(ordered[index])) {
+      next = ordered[index];
+      break;
+    }
+  }
+  return { previous, next };
+}
+
+function defaultPickerTime(mode) {
+  const draft = state.draft;
+  const trip = currentTrip();
+  if (!draft || !trip) {
+    return "08:00";
+  }
+  if (mode === "start") {
+    if (draft.startTime) {
+      return draft.startTime;
+    }
+    if (draft.endTime) {
+      return draft.endTime;
+    }
+    const { previous } = findDraftTimedNeighbors(trip, draft);
+    if (previous) {
+      const interval = itemTimeInterval(previous);
+      return floorMinutesTo5(interval?.end) || "08:00";
+    }
+    return "08:00";
+  }
+
+  if (draft.endTime) {
+    return draft.endTime;
+  }
+  const { previous, next } = findDraftTimedNeighbors(trip, draft);
+  if (next) {
+    const interval = itemTimeInterval(next);
+    return ceilMinutesTo5(interval?.start) || "08:00";
+  }
+  if (draft.startTime) {
+    return draft.startTime;
+  }
+  if (previous) {
+    const interval = itemTimeInterval(previous);
+    return floorMinutesTo5(interval?.end) || "08:00";
+  }
+  return "08:00";
 }
 
 function itemParticipantSet(item) {
@@ -755,29 +994,12 @@ function itemsHaveCommonParticipant(a, b) {
 }
 
 function itemsHaveTimeConflict(a, b) {
-  const aStart = Boolean(a.startTime);
-  const aEnd = Boolean(a.endTime);
-  const bStart = Boolean(b.startTime);
-  const bEnd = Boolean(b.endTime);
-  const aComplete = aStart && aEnd;
-  const bComplete = bStart && bEnd;
-  if (aComplete && bComplete) {
-    return a.startTime < b.endTime && b.startTime < a.endTime;
+  const left = itemTimeInterval(a);
+  const right = itemTimeInterval(b);
+  if (!left || !right) {
+    return false;
   }
-  if (aComplete) {
-    return (bStart && b.startTime >= a.startTime && b.startTime <= a.endTime) ||
-      (bEnd && b.endTime >= a.startTime && b.endTime <= a.endTime);
-  }
-  if (bComplete) {
-    return itemsHaveTimeConflict(b, a);
-  }
-  if (aStart && !aEnd && bStart && !bEnd) {
-    return a.startTime === b.startTime;
-  }
-  if (!aStart && aEnd && !bStart && bEnd) {
-    return a.endTime === b.endTime;
-  }
-  return false;
+  return left.start < right.end && right.start < left.end;
 }
 
 function computeConflictItemIds(trip, dayIndex) {
@@ -1001,7 +1223,7 @@ function renderTrip(preserveScroll = false) {
       timeline.push(renderTimelineGap(state.activeDay, items[index].id, index > 0 ? items[index - 1].id : "", false));
       timeline.push(renderTimelineRow(trip, items[index], conflictIds.has(items[index].id)));
     }
-    timeline.push(renderTimelineGap(state.activeDay, "", "", true));
+    timeline.push(renderTimelineGap(state.activeDay, "", items[items.length - 1].id, true));
   }
 
   $app.innerHTML = `
@@ -1029,7 +1251,7 @@ function renderTrip(preserveScroll = false) {
         <div class="day-tabs">${dayTabs}</div>
         <section class="timeline timeline-grid">
           ${timeline.join("")}
-          <button class="btn block" data-action="add-item" data-day="${state.activeDay}" data-after="" data-before="" data-bottom="true">${icon("plus", 17)} 添加行程</button>
+          <button class="btn block" data-action="add-item" data-day="${state.activeDay}" data-after="${items[items.length - 1]?.id || ""}" data-before="" data-bottom="true">${icon("plus", 17)} 添加行程</button>
         </section>
       </main>
       ${state.statusModal ? renderStatusModal() : ""}
@@ -2517,8 +2739,34 @@ function openItemForm(itemId, dayIndex, context = {}) {
     draft = source ? JSON.parse(JSON.stringify(source)) : newItem(trip, dayIndex);
   } else {
     draft = newItem(trip, dayIndex);
+    const dayItems = orderItemsForDay(trip, dayIndex);
+    let insertionIndex = dayItems.length;
+    if (context.beforeId) {
+      const beforeIndex = dayItems.findIndex((item) => item.id === context.beforeId);
+      if (beforeIndex >= 0) {
+        insertionIndex = beforeIndex;
+      }
+    } else if (context.afterId) {
+      const afterIndex = dayItems.findIndex((item) => item.id === context.afterId);
+      if (afterIndex >= 0) {
+        insertionIndex = afterIndex + 1;
+      }
+    }
+    const lastItem = dayItems[dayItems.length - 1] || null;
+    const anchorAfterId = context.afterId ||
+      (context.bottom && insertionIndex === dayItems.length ? lastItem?.id || null : null);
+    const bounds = findGapBounds(dayItems, insertionIndex);
+    draft.anchorAfterId = anchorAfterId;
     draft.anchorBeforeId = context.beforeId || null;
+    draft.gapLocked = true;
+    draft.gapStartTime = bounds.gapStart;
+    draft.gapEndTime = bounds.gapEnd;
   }
+  draft.anchorBeforeId = draft.anchorBeforeId || null;
+  draft.anchorAfterId = draft.anchorAfterId || null;
+  draft.gapLocked = Boolean(draft.gapLocked);
+  draft.gapStartTime = draft.gapStartTime || null;
+  draft.gapEndTime = draft.gapEndTime || null;
   if (trip.members.length === 1) {
     const soleMemberId = trip.members[0].id;
     draft.expenses.forEach((expense) => {
@@ -2543,6 +2791,8 @@ function openItemForm(itemId, dayIndex, context = {}) {
   state.detailDeleteConfirm = null;
   state.view = "item";
   render();
+  window.scrollTo(0, 0);
+  requestAnimationFrame(() => window.scrollTo(0, 0));
 }
 
 function showExpenseValidationError(trip, expense, index, message) {
@@ -2708,17 +2958,35 @@ function saveDraftItem() {
   const index = trip.items.findIndex((item) => item.id === draft.id);
   if (index >= 0) {
     const existing = trip.items[index];
-    const timeChanged = existing.startTime !== draft.startTime || existing.endTime !== draft.endTime;
-    if (timeChanged && !itemHasCompleteTime(draft)) {
-      draft.manualOrder = false;
+    const dayChanged = existing.dayIndex !== draft.dayIndex;
+    const hadTime = itemHasTime(existing);
+    const hasTime = itemHasTime(draft);
+    if (dayChanged) {
+      clearGapPlacement(draft);
+    } else if (!hasTime) {
+      if (hadTime) {
+        const oldOrder = orderItemsForDay(trip, existing.dayIndex);
+        const oldIndex = oldOrder.findIndex((item) => item.id === existing.id);
+        draft.anchorAfterId = oldIndex > 0 ? oldOrder[oldIndex - 1].id : null;
+        draft.anchorBeforeId = oldIndex >= 0 && oldIndex < oldOrder.length - 1
+          ? oldOrder[oldIndex + 1].id
+          : null;
+        draft.gapLocked = false;
+        draft.gapStartTime = null;
+        draft.gapEndTime = null;
+      }
+    } else if (draft.gapLocked) {
+      if (!isItemTimeWithinGap(draft)) {
+        clearGapPlacement(draft);
+      }
+    } else {
+      draft.anchorAfterId = null;
       draft.anchorBeforeId = null;
-    } else if (draft.manualOrder === undefined) {
-      draft.manualOrder = existing.manualOrder;
     }
     trip.items[index] = draft;
   } else {
-    if (itemHasCompleteTime(draft)) {
-      draft.manualOrder = false;
+    if (itemHasTime(draft) && draft.gapLocked && !isItemTimeWithinGap(draft)) {
+      clearGapPlacement(draft);
     }
     trip.items.push(draft);
   }
@@ -2845,29 +3113,7 @@ function scheduleTimePicker(mode) {
 
 function openTimePicker(mode, showManual = false) {
   const draft = state.draft;
-  let initial = "08:00";
-  if (mode === "start" && draft.startTime) {
-    initial = draft.startTime;
-  } else if (mode === "end" && draft.endTime) {
-    initial = draft.endTime;
-  } else if (state.itemInsertContext?.bottom) {
-    const trip = currentTrip();
-    const timedItems = orderItemsForDay(trip, draft.dayIndex)
-      .filter((item) => item.id !== draft.id && itemHasTime(item));
-    const lastTimed = timedItems[timedItems.length - 1];
-    initial = floorMinutesTo5(lastTimed?.endTime || lastTimed?.startTime) || "08:00";
-  } else if (state.itemInsertContext?.afterId || state.itemInsertContext?.beforeId) {
-    const trip = currentTrip();
-    const afterId = state.itemInsertContext.afterId;
-    const beforeId = state.itemInsertContext.beforeId;
-    if (mode === "start" && afterId) {
-      const after = trip.items.find((item) => item.id === afterId);
-      initial = floorMinutesTo5(after.endTime || after.startTime) || "08:00";
-    } else if (mode === "end" && beforeId) {
-      const before = trip.items.find((item) => item.id === beforeId);
-      initial = ceilMinutesTo5(before.startTime || before.endTime) || "08:00";
-    }
-  }
+  const initial = defaultPickerTime(mode);
   const confirmed = mode === "start" ? draft.startTime : draft.endTime;
   state.timePicker = {
     mode,
@@ -3845,8 +4091,21 @@ function finishItemDrag(cancelled) {
     const trip = currentTrip();
     const item = trip.items.find((entry) => entry.id === drag.itemId);
     if (item) {
+      const remaining = orderItemsForDay(trip, item.dayIndex)
+        .filter((entry) => entry.id !== item.id);
+      let insertionIndex = remaining.length;
+      if (drag.targetId) {
+        const targetIndex = remaining.findIndex((entry) => entry.id === drag.targetId);
+        if (targetIndex >= 0) {
+          insertionIndex = targetIndex;
+        }
+      }
+      item.anchorAfterId = insertionIndex > 0 ? remaining[insertionIndex - 1].id : null;
+      item.anchorBeforeId = insertionIndex < remaining.length ? remaining[insertionIndex].id : null;
+      item.gapLocked = false;
+      item.gapStartTime = null;
+      item.gapEndTime = null;
       item.manualOrder = true;
-      item.anchorBeforeId = drag.targetId || null;
       saveState();
       state.dragMoved = true;
       window.setTimeout(() => {

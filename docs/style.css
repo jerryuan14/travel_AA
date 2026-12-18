@@ -179,20 +179,17 @@ button {
   gap: 8px;
   overflow-x: auto;
   padding: 4px 0 10px;
-  scrollbar-width: thin;
-  scrollbar-color: #cbd5e1 transparent;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   scroll-behavior: smooth;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-x: contain;
 }
 
 .day-tabs::-webkit-scrollbar {
-  height: 6px;
-}
-
-.day-tabs::-webkit-scrollbar-thumb {
-  border-radius: 999px;
-  background: #cbd5e1;
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .day-tab {
