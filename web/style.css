@@ -119,6 +119,11 @@ button {
   color: #ffffff;
 }
 
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .btn.ghost {
   background: transparent;
 }
@@ -1917,6 +1922,226 @@ summary {
 .data-page-note {
   margin: -2px 0 10px;
   color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.export-info-modal,
+.export-preview-modal {
+  width: min(100%, 500px);
+}
+
+.export-guide h3 {
+  margin: 16px 0 6px;
+  font-size: 16px;
+}
+
+.export-guide h3:first-child {
+  margin-top: 0;
+}
+
+.export-guide p,
+.export-guide ol {
+  margin: 0;
+  color: #475569;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.export-guide ol {
+  padding-left: 22px;
+}
+
+.export-guide li + li {
+  margin-top: 6px;
+}
+
+.export-guide code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--line);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.export-info-modal > .btn {
+  margin-top: 16px;
+}
+
+.export-trip-list,
+.export-format-list {
+  display: grid;
+  gap: 10px;
+}
+
+.export-trip-option,
+.export-format-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 13px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.export-trip-option.active {
+  border-color: var(--primary);
+  background: #f0fdfa;
+}
+
+.export-trip-radio {
+  position: relative;
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  border: 2px solid #94a3b8;
+  border-radius: 50%;
+}
+
+.export-trip-option.active .export-trip-radio {
+  border-color: var(--primary);
+}
+
+.export-trip-option.active .export-trip-radio::after {
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: var(--primary);
+  content: "";
+}
+
+.export-trip-copy,
+.export-format-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.export-trip-copy strong,
+.export-format-copy strong {
+  font-size: 15px;
+}
+
+.export-trip-copy strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.export-trip-copy span,
+.export-format-copy span {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.export-format-option:hover {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+}
+
+.export-format-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 42px;
+  height: 42px;
+  border-radius: var(--radius);
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.export-preview-trip {
+  margin-bottom: 10px;
+  font-weight: 700;
+}
+
+.export-image-stage {
+  display: flex;
+  justify-content: center;
+  max-height: 46vh;
+  padding: 8px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #e2e8f0;
+}
+
+.export-image-stage img {
+  display: block;
+  width: min(100%, 360px);
+  height: auto;
+  border-radius: 4px;
+  background: var(--surface);
+}
+
+.export-image-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.export-image-nav .btn {
+  min-height: 34px;
+  padding: 6px 10px;
+}
+
+.export-image-nav .btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.export-loading {
+  padding: 46px 0;
+  color: var(--muted);
+  text-align: center;
+}
+
+.backup-preparing {
+  margin: -6px 0 14px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.export-text-preview {
+  max-height: 46vh;
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: #334155;
+  font: 13px/1.6 "Segoe UI", "Microsoft YaHei", sans-serif;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.export-preview-note {
+  margin: 10px 0 12px;
+}
+
+.export-share-text-btn {
+  margin-top: 10px;
+}
+
+.import-warning {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid #fcd34d;
+  border-radius: var(--radius);
+  background: #fffbeb;
+  color: #92400e;
   font-size: 13px;
   line-height: 1.6;
 }

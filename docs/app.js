@@ -4,9 +4,12 @@ const STORAGE_KEY = "travel_aa_state_v1";
 const STORAGE_BACKUP_KEY = "travel_aa_state_backup_v1";
 const STORAGE_CORRUPT_KEY = "travel_aa_state_corrupt_v1";
 const DRAFT_KEY = "travel_aa_draft_v1";
-const CURRENT_SCHEMA_VERSION = 2;
+const CURRENT_SCHEMA_VERSION = 3;
 const BACKUP_FORMAT = "travel-aa-backup";
-const CORE_WASM_URL = "./core.wasm?v=16";
+const BACKUP_VERSION = 2;
+const IMAGE_EXPORT_WIDTH = 1080;
+const IMAGE_EXPORT_MAX_HEIGHT = 2400;
+const CORE_WASM_URL = "./core.wasm?v=17";
 
 const CATEGORIES = [
   { id: "play", name: "游玩", color: "#0f766e", icon: "mountain", presets: ["景点", "乐园", "演唱会", "展会", "KTV", "电影", "桌游", "电玩", "手工", "团建", "运动"], subPresets: ["门票", "观光车", "索道", "景区项目", "旅拍", "导览", "装备租赁", "停车"] },
@@ -40,7 +43,9 @@ const ICONS = {
   info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
   split: '<path d="M16 3h5v5"/><path d="M8 3H3v5"/><path d="M12 22v-8.3a4 4 0 0 0-1.2-2.9L3 3"/><path d="m15 9 6-6"/>',
   download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
-  upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 8 5-5 5 5"/><path d="M12 3v12"/>'
+  upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 8 5-5 5 5"/><path d="M12 3v12"/>',
+  share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>',
+  text: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/>'
 };
 
 const state = {
@@ -67,7 +72,9 @@ const state = {
   dropdownScrollTop: 0,
   amountFlashExpenseId: null,
   pendingDraft: null,
-  exportModal: false,
+  exportModal: null,
+  exportInfoOpen: false,
+  exportTripId: null,
   exportIncludeImages: true,
   importPreview: null,
   detailDeleteConfirm: null,
@@ -117,6 +124,7 @@ function normalizeTripsData(rawTrips) {
       return;
     }
     trip.id = trip.id || uid();
+    trip.shareId = trip.shareId || trip.id;
     trip.mode = trip.mode === "record" ? "record" : "plan";
     trip.members = Array.isArray(trip.members) ? trip.members : [];
     trip.items = Array.isArray(trip.items) ? trip.items : [];
@@ -723,9 +731,41 @@ function base64ToBlob(data, type) {
   return new Blob([bytes], { type: type || "image/jpeg" });
 }
 
-async function buildBackupDocument(includeImages = true) {
-  const trips = JSON.parse(JSON.stringify(state.trips));
-  const imageIds = [...new Set(trips.flatMap((trip) => collectImageIdsFromTrip(trip)))];
+function sanitizeFileName(value, fallback = "旅行") {
+  const name = String(value || "")
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_")
+    .trim()
+    .slice(0, 40);
+  return name || fallback;
+}
+
+function exportFileTimestamp(date = new Date()) {
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+}
+
+function formatExportTime(value = new Date()) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return "未知时间";
+  }
+  const pad = (number) => String(number).padStart(2, "0");
+  return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日 ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+async function buildBackupDocument(
+  includeImages = true,
+  tripId = null,
+  exportedAt = new Date().toISOString()
+) {
+  const sourceTrip = tripId
+    ? state.trips.find((trip) => trip.id === tripId)
+    : state.trips.length === 1 ? state.trips[0] : null;
+  if (!sourceTrip) {
+    throw new Error("请选择一份旅行");
+  }
+  const trip = normalizeTripsData([JSON.parse(JSON.stringify(sourceTrip))])[0];
+  const imageIds = collectImageIdsFromTrip(trip);
   const images = {};
   if (includeImages) {
     for (const imageId of imageIds) {
@@ -741,19 +781,16 @@ async function buildBackupDocument(includeImages = true) {
   }
   return {
     format: BACKUP_FORMAT,
-    version: 1,
-    exportedAt: new Date().toISOString(),
+    version: BACKUP_VERSION,
+    exportedAt,
     includeImages: Boolean(includeImages),
-    trips,
+    sourceTripId: trip.shareId || trip.id,
+    trips: [trip],
     images
   };
 }
 
-function downloadBackupDocument(documentData) {
-  const now = new Date();
-  const pad = (value) => String(value).padStart(2, "0");
-  const filename = `travel-aa-backup-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.travelaa.json`;
-  const blob = new Blob([JSON.stringify(documentData, null, 2)], { type: "application/json" });
+function downloadBlob(blob, filename) {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
@@ -764,13 +801,79 @@ function downloadBackupDocument(documentData) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+async function shareFilesOrDownload(files, options = {}) {
+  const fileList = Array.from(files || []);
+  if (fileList.length === 0) {
+    return "unsupported";
+  }
+  let canShare = false;
+  try {
+    canShare = typeof navigator.share === "function" &&
+      typeof navigator.canShare === "function" &&
+      navigator.canShare({ files: fileList });
+  } catch {
+    canShare = false;
+  }
+  if (canShare) {
+    try {
+      await navigator.share({
+        files: fileList,
+        title: options.title || "旅行AA",
+        text: options.text || ""
+      });
+      return "shared";
+    } catch (error) {
+      if (error?.name === "AbortError") {
+        return "cancelled";
+      }
+      console.warn("Failed to share file", error);
+    }
+  }
+  if (fileList.length === 1) {
+    downloadBlob(fileList[0], fileList[0].name);
+    return "downloaded";
+  }
+  return "unsupported";
+}
+
+async function shareTextContent(title, text) {
+  if (typeof navigator.share !== "function") {
+    return "unsupported";
+  }
+  try {
+    await navigator.share({ title, text });
+    return "shared";
+  } catch (error) {
+    if (error?.name === "AbortError") {
+      return "cancelled";
+    }
+    console.warn("Failed to share text", error);
+    return "failed";
+  }
+}
+
+function createBackupFile(documentData, tripName) {
+  const filename = `${sanitizeFileName(tripName)}-旅行AA-${exportFileTimestamp()}.travelaa.json`;
+  return new File(
+    [JSON.stringify(documentData, null, 2)],
+    filename,
+    { type: "application/json" }
+  );
+}
+
 function validateBackupDocument(documentData) {
   if (!documentData || documentData.format !== BACKUP_FORMAT ||
       !Array.isArray(documentData.trips)) {
     throw new Error("不是有效的旅行AA备份文件");
   }
+  const version = Number(documentData.version) || 1;
   const trips = normalizeTripsData(documentData.trips);
-  const images = documentData.images && typeof documentData.images === "object"
+  if (version >= BACKUP_VERSION && trips.length !== 1) {
+    throw new Error("新版备份文件应当只包含一份旅行");
+  }
+  const images = documentData.images &&
+    typeof documentData.images === "object" &&
+    !Array.isArray(documentData.images)
     ? documentData.images
     : {};
   for (const image of Object.values(images)) {
@@ -787,8 +890,11 @@ function validateBackupDocument(documentData) {
   return {
     backup: {
       format: BACKUP_FORMAT,
-      version: Number(documentData.version) || 1,
+      version,
       exportedAt: documentData.exportedAt || null,
+      sourceTripId: version >= BACKUP_VERSION
+        ? documentData.sourceTripId || trips[0]?.shareId || null
+        : null,
       trips,
       images
     },
@@ -802,7 +908,7 @@ function validateBackupDocument(documentData) {
   };
 }
 
-function cloneTripForMerge(sourceTrip) {
+function cloneTripForImport(sourceTrip, options = {}) {
   const trip = JSON.parse(JSON.stringify(sourceTrip));
   const memberIdMap = new Map();
   const itemIdMap = new Map();
@@ -818,6 +924,8 @@ function cloneTripForMerge(sourceTrip) {
   };
 
   trip.id = uid();
+  trip.shareId = options.shareId ||
+    (options.preserveShareId ? sourceTrip.shareId || sourceTrip.id : uid());
   trip.currentMemberId = null;
   trip.members = (trip.members || []).map((member) => {
     const next = { ...member, id: uid(), isSelf: false };
@@ -877,6 +985,16 @@ function cloneTripForMerge(sourceTrip) {
   return { trip, imageIdMap };
 }
 
+function collectRemappedImages(backupImages, imageIdMap) {
+  const images = {};
+  for (const [oldImageId, nextImageId] of imageIdMap.entries()) {
+    if (backupImages?.[oldImageId]) {
+      images[nextImageId] = backupImages[oldImageId];
+    }
+  }
+  return images;
+}
+
 function prepareBackupImport(backup, mode) {
   if (mode === "replace") {
     return {
@@ -887,15 +1005,35 @@ function prepareBackupImport(backup, mode) {
   const trips = [];
   const images = {};
   for (const sourceTrip of backup.trips) {
-    const { trip, imageIdMap } = cloneTripForMerge(sourceTrip);
+    const { trip, imageIdMap } = cloneTripForImport(sourceTrip);
     trips.push(trip);
-    for (const [oldImageId, nextImageId] of imageIdMap.entries()) {
-      if (backup.images?.[oldImageId]) {
-        images[nextImageId] = backup.images[oldImageId];
-      }
-    }
+    Object.assign(images, collectRemappedImages(backup.images, imageIdMap));
   }
   return { trips, images };
+}
+
+function prepareSingleTripImport(backup, mode, existingTrip = null) {
+  const sourceTrip = backup.trips[0];
+  if (!sourceTrip) {
+    throw new Error("备份中没有可导入的旅行");
+  }
+  if (mode === "update" && existingTrip) {
+    const trip = JSON.parse(JSON.stringify(sourceTrip));
+    trip.id = existingTrip.id;
+    trip.shareId = backup.sourceTripId || existingTrip.shareId || existingTrip.id;
+    return {
+      trips: [trip],
+      images: JSON.parse(JSON.stringify(backup.images || {}))
+    };
+  }
+  const cloneOptions = mode === "save-copy"
+    ? { shareId: uid() }
+    : { preserveShareId: true, shareId: backup.sourceTripId || sourceTrip.shareId || sourceTrip.id };
+  const { trip, imageIdMap } = cloneTripForImport(sourceTrip, cloneOptions);
+  return {
+    trips: [trip],
+    images: collectRemappedImages(backup.images, imageIdMap)
+  };
 }
 
 async function restoreBackupImages(images) {
@@ -1273,26 +1411,259 @@ function formatBackupTime(value) {
   return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日 ${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
 }
 
-function renderExportModal() {
+function renderExportInfoModal() {
+  return `
+    <div class="modal-backdrop" data-action="close-export-info">
+      <div class="modal-card export-info-modal">
+        <div class="modal-head">
+          <h2>导出与导入说明</h2>
+          <button class="icon-btn" data-action="close-export-info" aria-label="关闭">${icon("x", 20)}</button>
+        </div>
+        <div class="modal-divider"></div>
+        <div class="export-guide">
+          <h3>备份文件</h3>
+          <p>备份文件用于把一份旅行发给另一位使用“旅行AA”的人。对方导入后，可以查看这份旅行的行程、成员、账单、备注图片和结算结果。</p>
+          <h3>如何导出备份文件</h3>
+          <ol>
+            <li>在“导出与导入”中选择要导出的旅行。</li>
+            <li>选择“备份文件”。默认包含图片，不需要图片时可以关闭。</li>
+            <li>点击“导出”。如果手机打开系统分享面板，可以直接发给微信、QQ等；如果没有打开，文件会保存到手机。</li>
+          </ol>
+          <h3>如何导入备份文件</h3>
+          <ol>
+            <li>在微信或QQ中收到文件后，选择“用其他应用打开”或“存储到文件”。</li>
+            <li>打开旅行AA，进入“导出与导入”，点击“选择备份文件”。</li>
+            <li>在手机的“文件”应用中找到后缀为 <code>.travelaa.json</code> 的文件。安卓手机通常在“文件 &gt; 下载”，iPhone或iPad通常在“文件 &gt; 下载项目”。</li>
+            <li>确认预览后，选择“更新已有旅行”或“作为新旅行导入”。只有导入旧版多旅行备份时才会出现“替换当前数据”，它会清除本机其他旅行，请谨慎选择。</li>
+          </ol>
+          <h3>注意</h3>
+          <p>每次导出都是当时内容的快照。之后的修改不会自动同步；记账人更新内容后，需要重新导出并让对方再次导入。</p>
+        </div>
+        <button class="btn primary block" data-action="close-export-info">确定</button>
+      </div>
+    </div>`;
+}
+
+function selectedExportTrip() {
+  return state.trips.find((trip) => trip.id === state.exportTripId) || null;
+}
+
+function renderExportTripOptions() {
+  if (state.trips.length === 0) {
+    return `<div class="empty">还没有可导出的旅行</div>`;
+  }
+  return state.trips.map((trip) => {
+    const dates = dayDates(trip);
+    const itemCount = trip.items.length;
+    const active = trip.id === state.exportTripId;
+    return `
+      <button class="export-trip-option ${active ? "active" : ""}" data-action="select-export-trip" data-trip-id="${trip.id}" aria-pressed="${active ? "true" : "false"}">
+        <span class="export-trip-radio" aria-hidden="true"></span>
+        <span class="export-trip-copy">
+          <strong>${escapeHtml(trip.name)}</strong>
+          <span>${escapeHtml(formatDate(trip.startDate))} - ${escapeHtml(formatDate(trip.endDate))} · ${trip.members.length}人 · ${itemCount}条行程</span>
+        </span>
+      </button>`;
+  }).join("");
+}
+
+function renderExportFormatOptions(trip) {
+  if (!trip) {
+    return "";
+  }
+  return `
+    <div class="form-block">
+      <label class="form-label">导出方式</label>
+      <p class="data-page-note">当前选择：${escapeHtml(trip.name)}</p>
+      <div class="export-format-list">
+        <button class="export-format-option" data-action="open-export-backup">
+          <span class="export-format-icon">${icon("download", 22)}</span>
+          <span class="export-format-copy">
+            <strong>备份文件</strong>
+            <span>可发给使用旅行AA的人重新导入，保留完整数据</span>
+          </span>
+        </button>
+        <button class="export-format-option" data-action="open-export-image">
+          <span class="export-format-icon">${icon("image", 22)}</span>
+          <span class="export-format-copy">
+            <strong>图片</strong>
+            <span>适合直接发给别人查看行程和结算摘要</span>
+          </span>
+        </button>
+        <button class="export-format-option" data-action="open-export-text">
+          <span class="export-format-icon">${icon("text", 22)}</span>
+          <span class="export-format-copy">
+            <strong>文字</strong>
+            <span>适合复制到聊天，包含完整账单和两人账目</span>
+          </span>
+        </button>
+      </div>
+    </div>`;
+}
+
+function renderBackupExportModal(modal) {
+  const trip = state.trips.find((entry) => entry.id === modal.tripId);
+  if (!trip) {
+    return "";
+  }
+  if (modal.error) {
+    return `
+      <div class="modal-backdrop" data-action="close-export-modal">
+        <div class="modal-card export-modal">
+          <div class="modal-head">
+            <h2>导出备份文件</h2>
+            <button class="icon-btn" data-action="close-export-modal" aria-label="关闭">${icon("x", 20)}</button>
+          </div>
+          <div class="modal-divider"></div>
+          <p class="confirm-message">备份文件准备失败，请重试。</p>
+          <div class="row confirm-actions">
+            <button class="btn ghost grow" data-action="close-export-modal">取消</button>
+            <button class="btn primary grow" data-action="retry-export-backup">重试</button>
+          </div>
+        </div>
+      </div>`;
+  }
   return `
     <div class="modal-backdrop" data-action="close-export-modal">
       <div class="modal-card export-modal">
         <div class="modal-head">
-          <h2>导出全部数据</h2>
+          <h2>导出备份文件</h2>
           <button class="icon-btn" data-action="close-export-modal" aria-label="关闭">${icon("x", 20)}</button>
         </div>
         <div class="modal-divider"></div>
-        <p class="confirm-message">导出的文件包含所有旅行、成员、行程和账单。</p>
+        <p class="confirm-message">这份备份只包含「${escapeHtml(trip.name)}」，对方可在旅行AA中导入。</p>
         <label class="export-option">
-          <input type="checkbox" id="export-include-images" ${state.exportIncludeImages ? "checked" : ""} />
+          <input type="checkbox" id="export-include-images" ${state.exportIncludeImages ? "checked" : ""} ${modal.loading ? "disabled" : ""} />
           <span>包含图片</span>
         </label>
+        ${modal.loading ? `<div class="backup-preparing">正在准备备份文件…</div>` : ""}
         <div class="row confirm-actions">
           <button class="btn ghost grow" data-action="close-export-modal">取消</button>
-          <button class="btn primary grow" data-action="confirm-export">导出</button>
+          <button class="btn primary grow" data-action="confirm-export-backup" ${modal.loading ? "disabled" : ""}>${modal.loading ? "准备中…" : "导出"}</button>
         </div>
       </div>
     </div>`;
+}
+
+function renderImageExportModal(modal) {
+  const trip = state.trips.find((entry) => entry.id === modal.tripId);
+  if (!trip) {
+    return "";
+  }
+  if (modal.loading) {
+    return `
+      <div class="modal-backdrop" data-action="close-export-modal">
+        <div class="modal-card export-preview-modal">
+          <div class="modal-head">
+            <h2>导出图片</h2>
+            <button class="icon-btn" data-action="close-export-modal" aria-label="关闭">${icon("x", 20)}</button>
+          </div>
+          <div class="modal-divider"></div>
+          <div class="export-loading">正在生成图片，请稍候…</div>
+          <button class="btn ghost block" data-action="close-export-modal">取消</button>
+        </div>
+      </div>`;
+  }
+  if (modal.error) {
+    return `
+      <div class="modal-backdrop" data-action="close-export-modal">
+        <div class="modal-card export-preview-modal">
+          <div class="modal-head">
+            <h2>导出图片</h2>
+            <button class="icon-btn" data-action="close-export-modal" aria-label="关闭">${icon("x", 20)}</button>
+          </div>
+          <div class="modal-divider"></div>
+          <p class="confirm-message">图片生成失败，请重试。</p>
+          <div class="row confirm-actions">
+            <button class="btn ghost grow" data-action="close-export-modal">关闭</button>
+            <button class="btn primary grow" data-action="retry-export-image">重试</button>
+          </div>
+        </div>
+      </div>`;
+  }
+  const pages = modal.pages || [];
+  const index = Math.min(Math.max(0, modal.pageIndex || 0), Math.max(0, pages.length - 1));
+  const page = pages[index];
+  if (!page) {
+    return "";
+  }
+  const pageFiles = pages.map((entry, pageIndex) =>
+    createImageExportFile(entry.blob, trip.name, pageIndex, pages.length)
+  );
+  const canShareAll = !modal.forcePageSave && canShareFiles(pageFiles);
+  const primaryLabel = pages.length > 1 && !canShareAll
+    ? `保存第 ${index + 1} 页`
+    : pages.length > 1
+      ? "分享全部图片"
+      : canShareAll ? "分享图片" : "保存图片";
+  return `
+    <div class="modal-backdrop" data-action="close-export-modal">
+      <div class="modal-card export-preview-modal">
+        <div class="modal-head">
+          <h2>导出图片</h2>
+          <button class="icon-btn" data-action="close-export-modal" aria-label="关闭">${icon("x", 20)}</button>
+        </div>
+        <div class="modal-divider"></div>
+        <div class="export-preview-trip">${escapeHtml(trip.name)}</div>
+        <div class="export-image-stage">
+          <img src="${page.url}" alt="${escapeHtml(trip.name)}导出图片第${index + 1}页" />
+        </div>
+        ${pages.length > 1 ? `
+          <div class="export-image-nav">
+            <button class="btn ghost" data-action="prev-export-image" ${index === 0 ? "disabled" : ""}>上一页</button>
+            <span>第 ${index + 1} / ${pages.length} 页</span>
+            <button class="btn ghost" data-action="next-export-image" ${index === pages.length - 1 ? "disabled" : ""}>下一页</button>
+          </div>` : ""}
+        <p class="data-page-note export-preview-note">图片包含行程和AA结算摘要，不能重新导入。</p>
+        <div class="row confirm-actions">
+          <button class="btn ghost grow" data-action="close-export-modal">关闭</button>
+          <button class="btn primary grow" data-action="${pages.length > 1 && !canShareAll ? "save-export-image" : "share-export-image"}">${primaryLabel}</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderTextExportModal(modal) {
+  const trip = state.trips.find((entry) => entry.id === modal.tripId);
+  if (!trip) {
+    return "";
+  }
+  return `
+    <div class="modal-backdrop" data-action="close-export-modal">
+      <div class="modal-card export-preview-modal">
+        <div class="modal-head">
+          <h2>导出文字</h2>
+          <button class="icon-btn" data-action="close-export-modal" aria-label="关闭">${icon("x", 20)}</button>
+        </div>
+        <div class="modal-divider"></div>
+        <div class="export-preview-trip">${escapeHtml(trip.name)}</div>
+        <pre class="export-text-preview">${escapeHtml(modal.text)}</pre>
+        <p class="data-page-note export-preview-note">文字包含完整行程、账单和结算明细，可以复制到聊天中。</p>
+        <div class="row confirm-actions">
+          <button class="btn ghost grow" data-action="close-export-modal">关闭</button>
+          <button class="btn primary grow" data-action="copy-export-text">复制文字</button>
+        </div>
+        ${typeof navigator.share === "function" ? `
+          <button class="btn block export-share-text-btn" data-action="share-export-text">${icon("share", 17)} 系统分享</button>` : ""}
+      </div>
+    </div>`;
+}
+
+function renderExportModal() {
+  const modal = state.exportModal;
+  if (!modal) {
+    return "";
+  }
+  if (modal.type === "backup") {
+    return renderBackupExportModal(modal);
+  }
+  if (modal.type === "image") {
+    return renderImageExportModal(modal);
+  }
+  if (modal.type === "text") {
+    return renderTextExportModal(modal);
+  }
+  return "";
 }
 
 function renderImportModal() {
@@ -1301,11 +1672,36 @@ function renderImportModal() {
     return "";
   }
   const { backup, summary } = preview;
+  const firstTrip = backup.trips[0];
+  const matchedTrip = preview.matchedTripId
+    ? state.trips.find((trip) => trip.id === preview.matchedTripId)
+    : null;
+  const singleModern = backup.version >= BACKUP_VERSION && backup.trips.length === 1;
+  let title = "导入备份文件";
+  let actions = `
+    <button class="btn primary block" data-action="confirm-import" data-mode="merge">合并导入</button>
+    <button class="btn danger block" data-action="confirm-import" data-mode="replace">替换当前数据</button>
+    <button class="btn ghost block" data-action="close-import-modal">取消</button>`;
+  let note = "";
+  if (matchedTrip) {
+    title = "发现已有旅行";
+    note = `<p class="import-warning">本机已有「${escapeHtml(matchedTrip.name)}」。更新会用备份内容覆盖这份旅行在本机上的修改。</p>`;
+    actions = `
+      <button class="btn primary block" data-action="confirm-import" data-mode="update">更新已有旅行</button>
+      <button class="btn block" data-action="confirm-import" data-mode="save-copy">作为新旅行导入</button>
+      <button class="btn ghost block" data-action="close-import-modal">取消</button>`;
+  } else if (singleModern) {
+    title = "导入备份文件";
+    note = `<p class="confirm-message">将导入旅行「${escapeHtml(firstTrip?.name || "未命名旅行")}」，不会删除本机已有的其他旅行。</p>`;
+    actions = `
+      <button class="btn primary block" data-action="confirm-import" data-mode="import-new">导入这份旅行</button>
+      <button class="btn ghost block" data-action="close-import-modal">取消</button>`;
+  }
   return `
     <div class="modal-backdrop" data-action="close-import-modal">
       <div class="modal-card import-modal">
         <div class="modal-head">
-          <h2>导入备份</h2>
+          <h2>${title}</h2>
           <button class="icon-btn" data-action="close-import-modal" aria-label="关闭">${icon("x", 20)}</button>
         </div>
         <div class="modal-divider"></div>
@@ -1314,53 +1710,329 @@ function renderImportModal() {
           <p>${summary.items} 条行程 · ${summary.expenses} 条账单 · ${summary.images} 张图片</p>
           <p class="muted">备份时间：${escapeHtml(formatBackupTime(backup.exportedAt))}</p>
         </div>
-        <div class="import-actions">
-          <button class="btn primary block" data-action="confirm-import" data-mode="merge">合并导入</button>
-          <button class="btn danger block" data-action="confirm-import" data-mode="replace">替换当前数据</button>
-          <button class="btn ghost block" data-action="close-import-modal">取消</button>
-        </div>
+        ${note}
+        <div class="import-actions">${actions}</div>
       </div>
     </div>`;
 }
 
 function renderDataTransfer() {
+  if (state.exportTripId && !selectedExportTrip()) {
+    state.exportTripId = null;
+  }
+  const selectedTrip = selectedExportTrip();
   $app.innerHTML = `
     <div class="app-shell">
       <div class="topbar">
         <button class="icon-btn" data-action="back-list" aria-label="返回">${icon("back", 22)}</button>
         <h1>导出与导入</h1>
+        <button class="icon-btn info-btn" data-action="open-export-info" aria-label="导出与导入说明" title="导出与导入说明">${icon("info", 22)}</button>
       </div>
       <main class="page">
         <div class="form-block">
-          <label class="form-label">导出旅行数据</label>
-          <p class="data-page-note">把当前所有旅行和账单保存为一个备份文件。</p>
-          <button class="btn primary block" data-action="open-export-modal">${icon("download", 18)} 导出全部数据</button>
+          <label class="form-label">选择要导出的旅行</label>
+          <p class="data-page-note">请选择一份旅行，再决定导出方式。</p>
+          <div class="export-trip-list">${renderExportTripOptions()}</div>
         </div>
+        ${renderExportFormatOptions(selectedTrip)}
         <div class="form-block">
-          <label class="form-label">从已有备份恢复</label>
+          <label class="form-label">导入备份文件</label>
           <p class="data-page-note">选择之前导出的备份文件。</p>
           <button class="btn block" data-action="choose-import-file">${icon("upload", 18)} 选择备份文件</button>
           <input id="backup-file-input" type="file" accept=".json,.travelaa.json,application/json" hidden />
         </div>
       </main>
+      ${state.exportInfoOpen ? renderExportInfoModal() : ""}
       ${state.exportModal ? renderExportModal() : ""}
       ${state.importPreview ? renderImportModal() : ""}
     </div>`;
 }
 
-async function exportAllData() {
-  const checkbox = document.getElementById("export-include-images");
-  const includeImages = checkbox ? checkbox.checked : state.exportIncludeImages;
+function revokeExportImageUrls(modal = state.exportModal) {
+  for (const page of modal?.pages || []) {
+    if (page?.url) {
+      URL.revokeObjectURL(page.url);
+    }
+  }
+}
+
+function closeExportModal() {
+  revokeExportImageUrls();
+  state.exportModal = null;
+}
+
+function openBackupExport() {
+  const trip = selectedExportTrip();
+  if (!trip) {
+    return;
+  }
+  const generationId = uid();
+  state.exportIncludeImages = true;
+  state.exportModal = {
+    type: "backup",
+    tripId: trip.id,
+    generationId,
+    loading: true,
+    error: false,
+    includeImages: true,
+    exportedAt: new Date().toISOString(),
+    documentData: null
+  };
+  prepareBackupExport(generationId, true);
+}
+
+async function prepareBackupExport(generationId, includeImages) {
+  const modal = state.exportModal;
+  if (!modal || modal.type !== "backup" || modal.generationId !== generationId) {
+    return;
+  }
+  const trip = state.trips.find((entry) => entry.id === modal.tripId);
+  if (!trip) {
+    return;
+  }
+  modal.loading = true;
+  modal.error = false;
+  modal.includeImages = Boolean(includeImages);
+  renderDataTransfer();
   try {
-    const documentData = await buildBackupDocument(includeImages);
-    downloadBackupDocument(documentData);
-    state.exportModal = false;
-    state.exportIncludeImages = includeImages;
+    const documentData = await buildBackupDocument(
+      Boolean(includeImages),
+      trip.id,
+      modal.exportedAt
+    );
+    const current = state.exportModal;
+    if (!current || current.generationId !== generationId) {
+      return;
+    }
+    current.documentData = documentData;
+    current.loading = false;
+    current.error = false;
     renderDataTransfer();
-    toast("备份已导出");
+  } catch (error) {
+    console.error("Failed to prepare backup", error);
+    const current = state.exportModal;
+    if (current?.generationId === generationId) {
+      current.loading = false;
+      current.error = true;
+      renderDataTransfer();
+    }
+  }
+}
+
+async function exportSelectedBackup() {
+  const modal = state.exportModal;
+  if (!modal || modal.type !== "backup" || modal.loading || !modal.documentData) {
+    return;
+  }
+  const trip = state.trips.find((entry) => entry.id === modal.tripId);
+  if (!trip) {
+    return;
+  }
+  try {
+    const file = createBackupFile(modal.documentData, trip.name);
+    const result = await shareFilesOrDownload([file], {
+      title: `旅行AA · ${trip.name}`,
+      text: `这是「${trip.name}」的旅行AA备份文件`
+    });
+    if (result === "cancelled") {
+      return;
+    }
+    if (result === "downloaded") {
+      closeExportModal();
+      renderDataTransfer();
+      toast("备份文件已保存到下载目录");
+    } else if (result === "shared") {
+      closeExportModal();
+      renderDataTransfer();
+      toast("备份文件已导出");
+    }
   } catch (error) {
     console.error("Failed to export backup", error);
-    toast("导出失败，请重试");
+    toast(error?.message || "导出失败，请重试");
+  }
+}
+
+function openTextExport() {
+  const trip = selectedExportTrip();
+  if (!trip) {
+    return;
+  }
+  const exportedAt = new Date();
+  state.exportModal = {
+    type: "text",
+    tripId: trip.id,
+    exportedAt: exportedAt.toISOString(),
+    text: buildTripTextExport(trip, exportedAt)
+  };
+  renderDataTransfer();
+}
+
+function openImageExport() {
+  const trip = selectedExportTrip();
+  if (!trip) {
+    return;
+  }
+  const modal = {
+    type: "image",
+    tripId: trip.id,
+    generationId: uid(),
+    loading: true,
+    error: false,
+    pages: [],
+    pageIndex: 0,
+    exportedAt: new Date().toISOString()
+  };
+  state.exportModal = modal;
+  renderDataTransfer();
+  generateExportImages(modal.generationId);
+}
+
+async function generateExportImages(generationId) {
+  const modal = state.exportModal;
+  if (!modal || modal.type !== "image" || modal.generationId !== generationId) {
+    return;
+  }
+  const trip = state.trips.find((entry) => entry.id === modal.tripId);
+  if (!trip) {
+    return;
+  }
+  try {
+    const pages = await buildTripImagePages(trip, new Date(modal.exportedAt));
+    const current = state.exportModal;
+    if (!current || current.generationId !== generationId) {
+      return;
+    }
+    const readyPages = pages.map((blob) => ({
+      blob,
+      url: URL.createObjectURL(blob)
+    }));
+    state.exportModal = {
+      ...current,
+      loading: false,
+      error: false,
+      pages: readyPages,
+      pageIndex: 0
+    };
+    renderDataTransfer();
+  } catch (error) {
+    console.error("Failed to generate export image", error);
+    const current = state.exportModal;
+    if (current?.generationId === generationId) {
+      current.loading = false;
+      current.error = true;
+      renderDataTransfer();
+    }
+  }
+}
+
+async function copyExportText() {
+  const text = state.exportModal?.type === "text" ? state.exportModal.text : "";
+  if (!text) {
+    return;
+  }
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const textarea = document.createElement("textarea");
+      textarea.value = text;
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand("copy");
+      textarea.remove();
+    }
+    toast("文字已复制");
+  } catch (error) {
+    console.warn("Failed to copy export text", error);
+    toast("复制失败，请长按文字手动复制");
+  }
+}
+
+async function shareExportText() {
+  const modal = state.exportModal;
+  if (modal?.type !== "text") {
+    return;
+  }
+  const trip = state.trips.find((entry) => entry.id === modal.tripId);
+  const result = await shareTextContent(
+    `旅行AA · ${trip?.name || "旅行"}`,
+    modal.text
+  );
+  if (result === "unsupported") {
+    await copyExportText();
+  } else if (result === "failed") {
+    toast("分享失败，请重试");
+  } else if (result === "shared") {
+    toast("文字已分享");
+  }
+}
+
+function createImageExportFile(blob, tripName, pageIndex, pageCount) {
+  const suffix = pageCount > 1 ? `-${pageIndex + 1}` : "";
+  const filename = `${sanitizeFileName(tripName)}-旅行AA${suffix}.png`;
+  return new File([blob], filename, { type: "image/png" });
+}
+
+function canShareFiles(files) {
+  const fileList = Array.from(files || []);
+  try {
+    return typeof navigator.share === "function" &&
+      typeof navigator.canShare === "function" &&
+      fileList.length > 0 &&
+      navigator.canShare({ files: fileList });
+  } catch {
+    return false;
+  }
+}
+
+function saveExportImagePage() {
+  const modal = state.exportModal;
+  if (modal?.type !== "image") {
+    return;
+  }
+  const trip = state.trips.find((entry) => entry.id === modal.tripId);
+  const pages = modal.pages || [];
+  const index = Math.min(Math.max(0, modal.pageIndex || 0), Math.max(0, pages.length - 1));
+  const page = pages[index];
+  if (!trip || !page) {
+    return;
+  }
+  const file = createImageExportFile(page.blob, trip.name, index, pages.length);
+  downloadBlob(file, file.name);
+  toast(`第 ${index + 1} 页已保存到下载目录`);
+}
+
+async function shareExportImages() {
+  const modal = state.exportModal;
+  if (modal?.type !== "image") {
+    return;
+  }
+  const trip = state.trips.find((entry) => entry.id === modal.tripId);
+  const pages = modal.pages || [];
+  if (!trip || pages.length === 0) {
+    return;
+  }
+  const files = pages.map((page, index) =>
+    createImageExportFile(page.blob, trip.name, index, pages.length)
+  );
+  const result = await shareFilesOrDownload(files, {
+    title: `旅行AA · ${trip.name}`,
+    text: `「${trip.name}」的行程与AA结算`
+  });
+  if (result === "downloaded") {
+    closeExportModal();
+    renderDataTransfer();
+    toast("图片已保存到下载目录");
+  } else if (result === "shared") {
+    closeExportModal();
+    renderDataTransfer();
+    toast("图片已分享");
+  } else if (result === "unsupported") {
+    modal.forcePageSave = true;
+    renderDataTransfer();
+    toast("当前无法一次分享多张图片，请逐页保存");
   }
 }
 
@@ -1371,34 +2043,74 @@ async function handleImportFile(file) {
   try {
     const text = await file.text();
     const parsed = JSON.parse(text);
-    state.importPreview = validateBackupDocument(parsed);
-    state.exportModal = false;
+    const preview = validateBackupDocument(parsed);
+    const backup = preview.backup;
+    const sourceTripId = backup.sourceTripId ||
+      (backup.version >= BACKUP_VERSION ? backup.trips[0]?.shareId : null);
+    const matchedTrip = backup.version >= BACKUP_VERSION &&
+      backup.trips.length === 1 &&
+      sourceTripId
+      ? state.trips.find((trip) => (trip.shareId || trip.id) === sourceTripId)
+      : null;
+    preview.matchedTripId = matchedTrip?.id || null;
+    closeExportModal();
+    state.importPreview = preview;
     renderDataTransfer();
   } catch (error) {
     console.warn("Failed to parse backup file", error);
-    toast(error?.message === "不是有效的旅行AA备份文件"
-      ? "不是有效的旅行AA备份文件"
+    toast(error?.message?.startsWith("不是有效") ||
+      error?.message?.includes("备份") ||
+      error?.message?.includes("旅行")
+      ? error.message
       : "备份文件无法读取");
   }
 }
 
 async function applyImportBackup(mode) {
   const preview = state.importPreview;
-  if (!preview || !["merge", "replace"].includes(mode)) {
+  const allowedModes = ["merge", "replace", "update", "save-copy", "import-new"];
+  if (!preview || !allowedModes.includes(mode)) {
     return;
   }
   const previousTrips = JSON.parse(JSON.stringify(state.trips));
   const previousActiveTripId = state.activeTripId;
   const previousImageIds = state.trips.flatMap((trip) => collectImageIdsFromTrip(trip));
-  const prepared = prepareBackupImport(preview.backup, mode);
+  const existingTrip = preview.matchedTripId
+    ? state.trips.find((trip) => trip.id === preview.matchedTripId)
+    : null;
+  let prepared;
+  if (mode === "merge" || mode === "replace") {
+    prepared = prepareBackupImport(preview.backup, mode);
+  } else {
+    prepared = prepareSingleTripImport(
+      preview.backup,
+      mode,
+      mode === "update" ? existingTrip : null
+    );
+  }
   let imageSnapshot = null;
+  let oldImageIdsToClean = [];
   try {
     imageSnapshot = await restoreBackupImages(prepared.images);
     const importedTrips = prepared.trips;
+    let successMessage = "备份已合并导入";
     if (mode === "replace") {
       state.trips = importedTrips;
+      successMessage = "已替换为备份数据";
+    } else if (mode === "update") {
+      if (!existingTrip) {
+        throw new Error("找不到要更新的旅行");
+      }
+      const index = state.trips.findIndex((trip) => trip.id === existingTrip.id);
+      const updatedTrip = importedTrips[0];
+      oldImageIdsToClean = collectImageIdsFromTrip(existingTrip);
+      state.trips[index] = updatedTrip;
+      successMessage = "已更新旅行";
     } else {
       state.trips.push(...importedTrips);
+      successMessage = mode === "save-copy"
+        ? "已作为新旅行导入"
+        : mode === "import-new" ? "旅行已导入" : "备份已合并导入";
     }
     state.activeTripId = null;
     state.activeDay = 0;
@@ -1415,19 +2127,785 @@ async function applyImportBackup(mode) {
     if (mode === "replace") {
       const importedImageIds = new Set(state.trips.flatMap((trip) => collectImageIdsFromTrip(trip)));
       deleteImagesByIds(previousImageIds.filter((imageId) => !importedImageIds.has(imageId)));
+    } else if (mode === "update") {
+      const updatedTrip = state.trips.find((trip) => trip.id === existingTrip.id);
+      const keptImageIds = new Set(collectImageIdsFromTrip(updatedTrip));
+      deleteImagesByIds(oldImageIdsToClean.filter((imageId) => !keptImageIds.has(imageId)));
     }
     state.importPreview = null;
-    state.exportModal = false;
+    closeExportModal();
     state.view = "list";
     render();
-    toast(mode === "replace" ? "已替换为备份数据" : "备份已合并导入");
+    toast(successMessage);
   } catch (error) {
     console.error("Failed to import backup", error);
     await rollbackRestoredImages(imageSnapshot);
     state.trips = previousTrips;
     state.activeTripId = previousActiveTripId;
-    toast("导入失败，请检查备份文件");
+    toast(error?.message || "导入失败，请检查备份文件");
   }
+}
+
+function tripModeLabel(mode) {
+  return mode === "record" ? "记账模式" : "计划模式";
+}
+
+function memberNamesForIds(trip, memberIds) {
+  const selected = new Set(memberIds || []);
+  const names = trip.members
+    .filter((member) => selected.has(member.id))
+    .map((member) => member.name);
+  return names.length ? names.join("、") : "未选择";
+}
+
+function expenseTitleForExport(item, expense = null) {
+  const category = categoryById(item.categoryId);
+  const base = item.title || category.name;
+  if (category.id === "play" && expense?.subName) {
+    return `${base} · ${expense.subName}`;
+  }
+  return base;
+}
+
+function expenseSplitTextForExport(trip, expense) {
+  const shares = expenseSharesFor(trip, expense);
+  if (expenseSplitMode(expense) === "equal") {
+    return `均摊（${memberNamesForIds(trip, expense.participantIds)}，${fmtYuan(expensePerPerson(expense))}元/人）`;
+  }
+  if (expenseCustomInputMode(expense) === "ratio") {
+    const ratios = expenseRatios(expense);
+    const selected = trip.members.filter((member) => (expense.participantIds || []).includes(member.id));
+    const ratioText = selected
+      .map((member) => `${member.name} ${Math.max(0, Math.round(Number(ratios[member.id]) || 0))}`)
+      .join("、") || "未选择";
+    const shareText = selected
+      .map((member) => {
+        const index = trip.members.findIndex((candidate) => candidate.id === member.id);
+        return `${member.name} ${fmtYuan(index >= 0 ? shares[index] || 0 : 0)}元`;
+      })
+      .join("、") || "无";
+    return `按比例（${ratioText}；承担：${shareText}）`;
+  }
+  const shareText = trip.members
+    .map((member, index) => ({ member, cents: shares[index] || 0 }))
+    .filter((entry) => entry.cents > 0)
+    .map((entry) => `${entry.member.name} ${fmtYuan(entry.cents)}元`)
+    .join("、") || "无";
+  return `自定义金额（${shareText}）`;
+}
+
+function buildPairwiseExportLines(trip, indexA, indexB, pairwise) {
+  const memberA = trip.members[indexA];
+  const memberB = trip.members[indexB];
+  const lines = [];
+  for (const item of trip.items) {
+    for (const expense of item.expenses) {
+      if (expense.status !== "paid") {
+        continue;
+      }
+      const payerIndex = trip.members.findIndex((member) => member.id === expense.payerId);
+      if (payerIndex !== indexA && payerIndex !== indexB) {
+        continue;
+      }
+      const shares = expenseSharesFor(trip, expense);
+      const otherIndex = payerIndex === indexA ? indexB : indexA;
+      if ((shares[otherIndex] || 0) <= 0) {
+        continue;
+      }
+      const shareText = expenseSplitMode(expense) === "equal"
+        ? `${fmtYuan(expensePerPerson(expense))}元/人`
+        : `${trip.members[otherIndex].name}承担 ${fmtYuan(shares[otherIndex])}元`;
+      lines.push(
+        `    账单：${expenseTitleForExport(item, expense)}｜${trip.members[payerIndex].name}付款｜${shareText}`
+      );
+    }
+  }
+  const transferLines = trip.completedTransfers
+    .filter((transfer) =>
+      (transfer.fromId === memberA.id && transfer.toId === memberB.id) ||
+      (transfer.fromId === memberB.id && transfer.toId === memberA.id)
+    )
+    .map((transfer) => {
+      const timeText = transfer.completedAt
+        ? formatTransferTime(transfer.completedAt)
+        : "未填写时间";
+      return `    转账：${memberName(trip, transfer.fromId)} → ${memberName(trip, transfer.toId)} ${fmtYuan(transfer.amountCents)}元 · ${timeText}`;
+    });
+  const entry = pairwise.find((summary) =>
+    (summary.memberA === indexA && summary.memberB === indexB) ||
+    (summary.memberA === indexB && summary.memberB === indexA)
+  );
+  let owesA = 0;
+  let owesB = 0;
+  if (entry) {
+    if (entry.memberA === indexA) {
+      owesA = entry.aRemainingOwesB;
+      owesB = entry.bRemainingOwesA;
+    } else {
+      owesA = entry.bRemainingOwesA;
+      owesB = entry.aRemainingOwesB;
+    }
+  }
+  if (lines.length === 0 && transferLines.length === 0 && owesA === 0 && owesB === 0) {
+    return [];
+  }
+  const result = [`  ${memberA.name} 与 ${memberB.name}`];
+  if (owesA > 0) {
+    result.push(`    待结：${memberA.name} 向 ${memberB.name} 支付 ${fmtYuan(owesA)}元`);
+  } else if (owesB > 0) {
+    result.push(`    待结：${memberB.name} 向 ${memberA.name} 支付 ${fmtYuan(owesB)}元`);
+  } else {
+    result.push("    待结：双方已结清");
+  }
+  result.push(...lines, ...transferLines);
+  return result;
+}
+
+function buildTripTextExport(trip, exportedAt = new Date()) {
+  const lines = [];
+  lines.push(trip.name);
+  lines.push(`${formatDate(trip.startDate)} - ${formatDate(trip.endDate)} · ${trip.members.length}人 · ${tripModeLabel(trip.mode)}`);
+  lines.push(`成员：${trip.members.map((member) => member.name).join("、") || "未添加"}`);
+  lines.push(`导出时间：${formatExportTime(exportedAt)}`);
+  lines.push("");
+  lines.push("【行程安排】");
+
+  const dates = dayDates(trip);
+  dates.forEach((date, dayIndex) => {
+    lines.push(formatDay(date, dayIndex));
+    const items = orderItemsForDay(trip, dayIndex);
+    if (items.length === 0) {
+      lines.push("  暂无行程");
+      return;
+    }
+    for (const item of items) {
+      const category = categoryById(item.categoryId);
+      const interval = itemTimeInterval(item);
+      const timeText = !interval
+        ? "时间未定"
+        : interval.start === interval.end
+          ? interval.start
+          : `${interval.start}-${interval.end}`;
+      lines.push(`  ${timeText}  ${item.title || category.name}（${category.name}）`);
+      if (category.id === "play") {
+        const subNames = (item.expenses || [])
+          .map((expense) => expense.subName?.trim())
+          .filter(Boolean);
+        if (subNames.length > 0) {
+          lines.push(`    子项目：${subNames.join("、")}`);
+        }
+      }
+      if (item.note?.trim()) {
+        const noteText = item.note.trim().replace(/\r?\n/g, "\n    ");
+        lines.push(`    备注：${noteText}`);
+      }
+      if ((item.noteImageIds || []).length > 0) {
+        lines.push(`    备注图片：${item.noteImageIds.length} 张`);
+      }
+    }
+  });
+
+  lines.push("");
+  lines.push("【费用明细】");
+  let expenseNumber = 0;
+  dates.forEach((date, dayIndex) => {
+    const items = orderItemsForDay(trip, dayIndex);
+    for (const item of items) {
+      const category = categoryById(item.categoryId);
+      for (const expense of item.expenses) {
+        expenseNumber++;
+        const statusText = expense.status === "paid" ? "已支付" : "未支付";
+        const amountText = expensePriceText(expense, expense.status, true);
+        const payerText = expense.payerId ? memberName(trip, expense.payerId) : "未指定";
+        lines.push(
+          `${expenseNumber}. ${formatDay(date, dayIndex)}｜${expenseTitleForExport(item, expense)}（${category.name}）`
+        );
+        lines.push(`   金额：${amountText}`);
+        lines.push(`   状态：${statusText}｜付款成员：${payerText}`);
+        lines.push(`   分摊：${expenseSplitTextForExport(trip, expense)}`);
+        for (const detail of expense.details || []) {
+          const text = detail.text?.trim() || "无文字";
+          const imageText = (detail.imageIds || []).length > 0
+            ? `｜图片 ${detail.imageIds.length} 张`
+            : "";
+          lines.push(`   明细：${text}${imageText}`);
+        }
+      }
+    }
+  });
+  if (expenseNumber === 0) {
+    lines.push("  暂无费用项目");
+  }
+
+  lines.push("");
+  lines.push("【成员结算】");
+  const result = analyzeTripForSettlement(trip);
+  const pairwise = getPairwiseSummary(trip);
+  const paidCents = [];
+  const shouldPayCents = [];
+  const remainingNetCents = [];
+  for (let index = 0; index < trip.members.length; index++) {
+    paidCents.push(Number(result.paidCents.get(index)));
+    shouldPayCents.push(Number(result.shouldPayCents.get(index)));
+    remainingNetCents.push(Number(result.remainingNetCents.get(index)));
+  }
+  lines.push(`已支付总额：${fmtYuan(Number(result.paidTotalCents))}元`);
+  if (Number(result.paidTotalCents) <= 0) {
+    lines.push("  暂无已支付费用，尚未形成结算");
+  }
+  trip.members.forEach((member, index) => {
+    const remaining = remainingNetCents[index];
+    const remainingText = remaining > 0
+      ? `待收 ${fmtYuan(remaining)}元`
+      : remaining < 0
+        ? `待付 ${fmtYuan(-remaining)}元`
+        : "已结清";
+    lines.push(
+      `${member.name}：总消费 ${fmtYuan(shouldPayCents[index])}元｜已支付 ${fmtYuan(paidCents[index])}元｜${remainingText}`
+    );
+  });
+
+  lines.push("");
+  lines.push("【两人账目】");
+  let pairCount = 0;
+  for (let first = 0; first < trip.members.length; first++) {
+    for (let second = first + 1; second < trip.members.length; second++) {
+      const pairLines = buildPairwiseExportLines(trip, first, second, pairwise);
+      if (pairLines.length > 0) {
+        pairCount++;
+        lines.push(...pairLines);
+      }
+    }
+  }
+  if (pairCount === 0) {
+    lines.push("  暂无两人账目");
+  }
+
+  lines.push("");
+  lines.push("【已登记转账】");
+  if ((trip.completedTransfers || []).length === 0) {
+    lines.push("  暂无");
+  } else {
+    for (const transfer of trip.completedTransfers) {
+      const timeText = transfer.completedAt
+        ? formatTransferTime(transfer.completedAt)
+        : "未填写时间";
+      lines.push(
+        `  ${memberName(trip, transfer.fromId)} → ${memberName(trip, transfer.toId)} ${fmtYuan(transfer.amountCents)}元 · ${timeText}`
+      );
+    }
+  }
+  lines.push("");
+  lines.push(`由旅行AA生成 · 内容为 ${formatExportTime(exportedAt)} 的快照`);
+  return lines.join("\n");
+}
+
+function canvasFont(size, weight = 400) {
+  return `${weight} ${size}px -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif`;
+}
+
+function roundRectPath(context, x, y, width, height, radius) {
+  const safeRadius = Math.min(radius, width / 2, height / 2);
+  context.beginPath();
+  context.moveTo(x + safeRadius, y);
+  context.arcTo(x + width, y, x + width, y + height, safeRadius);
+  context.arcTo(x + width, y + height, x, y + height, safeRadius);
+  context.arcTo(x, y + height, x, y, safeRadius);
+  context.arcTo(x, y, x + width, y, safeRadius);
+  context.closePath();
+}
+
+function fillRoundRect(context, x, y, width, height, radius, fill, stroke = null) {
+  roundRectPath(context, x, y, width, height, radius);
+  context.fillStyle = fill;
+  context.fill();
+  if (stroke) {
+    context.strokeStyle = stroke;
+    context.lineWidth = 2;
+    context.stroke();
+  }
+}
+
+function wrapCanvasText(context, text, maxWidth, font) {
+  context.font = font;
+  const paragraphs = String(text ?? "").replace(/\r\n/g, "\n").split("\n");
+  const lines = [];
+  for (const paragraph of paragraphs) {
+    if (!paragraph) {
+      lines.push("");
+      continue;
+    }
+    let line = "";
+    for (const character of Array.from(paragraph)) {
+      const candidate = line + character;
+      if (line && context.measureText(candidate).width > maxWidth) {
+        lines.push(line);
+        line = character;
+      } else {
+        line = candidate;
+      }
+    }
+    lines.push(line);
+  }
+  return lines.length ? lines : [""];
+}
+
+function loadCanvasImage(source) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error("图片资源加载失败"));
+    image.src = source;
+  });
+}
+
+function categoryCanvasIconSource(category) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="${category.color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[category.icon] || ICONS.grid}</svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+async function loadCategoryCanvasIcons() {
+  const entries = await Promise.all(
+    CATEGORIES.map(async (category) => [
+      category.id,
+      await loadCanvasImage(categoryCanvasIconSource(category))
+    ])
+  );
+  return Object.fromEntries(entries);
+}
+
+function itemExportTimeText(item) {
+  const interval = itemTimeInterval(item);
+  if (!interval) {
+    return "未定";
+  }
+  return interval.start === interval.end
+    ? interval.start
+    : `${interval.start}-${interval.end}`;
+}
+
+function canvasToBlob(canvas) {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) {
+        resolve(blob);
+      } else {
+        reject(new Error("图片生成失败"));
+      }
+    }, "image/png");
+  });
+}
+
+async function buildTripImagePages(trip, exportedAt = new Date()) {
+  const width = IMAGE_EXPORT_WIDTH;
+  const maxHeight = IMAGE_EXPORT_MAX_HEIGHT;
+  const margin = 64;
+  const contentWidth = width - margin * 2;
+  const footerReserve = 118;
+  const iconImages = await loadCategoryCanvasIcons();
+  const pages = [];
+  let page = null;
+
+  function createPage() {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = maxHeight;
+    const context = canvas.getContext("2d");
+    context.fillStyle = "#f8fafc";
+    context.fillRect(0, 0, width, maxHeight);
+    context.textBaseline = "top";
+    return { canvas, context, y: margin };
+  }
+
+  function drawFirstPageHeader() {
+    page.context.fillStyle = "#0f766e";
+    page.context.fillRect(0, 0, width, 18);
+    fillRoundRect(page.context, margin, 58, 154, 46, 23, "#0f766e");
+    page.context.fillStyle = "#ffffff";
+    page.context.font = canvasFont(24, 700);
+    page.context.textAlign = "center";
+    page.context.fillText("旅行AA", margin + 77, 68);
+    page.context.textAlign = "left";
+
+    const titleLines = wrapCanvasText(page.context, trip.name || "旅行", contentWidth, canvasFont(56, 800));
+    page.y = 132;
+    page.context.fillStyle = "#17202a";
+    page.context.font = canvasFont(56, 800);
+    for (const line of titleLines) {
+      page.context.fillText(line, margin, page.y);
+      page.y += 68;
+    }
+    page.y += 4;
+
+    const meta = `${formatDate(trip.startDate)} - ${formatDate(trip.endDate)} · ${trip.members.length}人 · ${tripModeLabel(trip.mode)}`;
+    page.context.fillStyle = "#475569";
+    page.context.font = canvasFont(28, 600);
+    page.context.fillText(meta, margin, page.y);
+    page.y += 48;
+
+    const members = `成员：${trip.members.map((member) => member.name).join("、") || "未添加"}`;
+    page.context.fillStyle = "#64748b";
+    page.context.font = canvasFont(24);
+    for (const line of wrapCanvasText(page.context, members, contentWidth, canvasFont(24))) {
+      page.context.fillText(line, margin, page.y);
+      page.y += 34;
+    }
+    page.context.fillText(`导出时间：${formatExportTime(exportedAt)}`, margin, page.y);
+    page.y += 48;
+    page.context.strokeStyle = "#dbe4ee";
+    page.context.lineWidth = 2;
+    page.context.beginPath();
+    page.context.moveTo(margin, page.y);
+    page.context.lineTo(width - margin, page.y);
+    page.context.stroke();
+    page.y += 42;
+  }
+
+  function drawContinuationHeader() {
+    page.context.fillStyle = "#0f766e";
+    page.context.font = canvasFont(24, 800);
+    page.context.fillText("旅行AA", margin, margin);
+    page.context.fillStyle = "#475569";
+    page.context.font = canvasFont(24, 600);
+    const title = trip.name || "旅行";
+    const clipped = title.length > 20 ? `${title.slice(0, 20)}…` : title;
+    page.context.textAlign = "right";
+    page.context.fillText(clipped, width - margin, margin);
+    page.context.textAlign = "left";
+    page.context.strokeStyle = "#dbe4ee";
+    page.context.lineWidth = 2;
+    page.context.beginPath();
+    page.context.moveTo(margin, 106);
+    page.context.lineTo(width - margin, 106);
+    page.context.stroke();
+    page.y = 138;
+  }
+
+  function startPage(first = false) {
+    page = createPage();
+    pages.push(page);
+    if (first) {
+      drawFirstPageHeader();
+    } else {
+      drawContinuationHeader();
+    }
+  }
+
+  function ensureSpace(height) {
+    if (!page) {
+      startPage(pages.length === 0);
+    }
+    if (page.y + height > maxHeight - footerReserve) {
+      startPage(false);
+    }
+  }
+
+  function drawLines(lines, options) {
+    const {
+      x,
+      lineHeight,
+      font,
+      color,
+      weight = 400,
+      indent = 0
+    } = options;
+    page.context.font = canvasFont(font, weight);
+    page.context.fillStyle = color;
+    for (const line of lines) {
+      ensureSpace(lineHeight + 6);
+      page.context.font = canvasFont(font, weight);
+      page.context.fillStyle = color;
+      page.context.fillText(line, x + indent, page.y);
+      page.y += lineHeight;
+    }
+  }
+
+  function drawSectionTitle(title) {
+    ensureSpace(76);
+    fillRoundRect(page.context, margin, page.y + 5, 8, 38, 4, "#0f766e");
+    page.context.fillStyle = "#17202a";
+    page.context.font = canvasFont(40, 800);
+    page.context.fillText(title, margin + 24, page.y);
+    page.y += 68;
+  }
+
+  function drawInfoBox(text) {
+    const lines = wrapCanvasText(page.context, text, contentWidth - 52, canvasFont(27));
+    const height = Math.max(96, lines.length * 38 + 54);
+    ensureSpace(height + 16);
+    fillRoundRect(page.context, margin, page.y, contentWidth, height, 18, "#ffffff", "#dbe4ee");
+    page.context.fillStyle = "#64748b";
+    page.context.font = canvasFont(27);
+    let lineY = page.y + 26;
+    for (const line of lines) {
+      page.context.fillText(line, margin + 26, lineY);
+      lineY += 38;
+    }
+    page.y += height + 18;
+  }
+
+  startPage(true);
+  drawSectionTitle("行程安排");
+
+  const dates = dayDates(trip);
+  let hasAnyItem = false;
+  dates.forEach((date, dayIndex) => {
+    const items = orderItemsForDay(trip, dayIndex);
+    if (items.length === 0) {
+      return;
+    }
+    hasAnyItem = true;
+    ensureSpace(82);
+    page.context.fillStyle = "#0f766e";
+    page.context.font = canvasFont(31, 800);
+    page.context.fillText(formatDay(date, dayIndex), margin, page.y);
+    page.y += 54;
+
+    for (const item of items) {
+      const category = categoryById(item.categoryId);
+      const title = item.title || category.name;
+      const timeText = itemExportTimeText(item);
+      const titleX = margin + 286;
+      const titleWidth = width - margin - titleX;
+      const titleLines = wrapCanvasText(page.context, title, titleWidth, canvasFont(34, 700));
+      const subNames = category.id === "play"
+        ? (item.expenses || []).map((expense) => expense.subName?.trim()).filter(Boolean)
+        : [];
+      const subLines = subNames.length > 0
+        ? wrapCanvasText(page.context, `包含：${subNames.join(" · ")}`, titleWidth, canvasFont(25, 600))
+        : [];
+      const noteLines = item.note?.trim()
+        ? wrapCanvasText(page.context, item.note.trim(), titleWidth, canvasFont(26))
+        : [];
+
+      const itemPageCount = pages.length;
+      ensureSpace(126);
+      if (pages.length > itemPageCount) {
+        page.context.fillStyle = "#0f766e";
+        page.context.font = canvasFont(25, 800);
+        page.context.fillText(formatDay(date, dayIndex), margin, page.y);
+        page.y += 42;
+      }
+      const rowTop = page.y;
+      page.context.fillStyle = "#334155";
+      page.context.font = canvasFont(26, 700);
+      page.context.fillText(timeText, margin, rowTop + 12);
+
+      page.context.fillStyle = `${category.color}18`;
+      page.context.beginPath();
+      page.context.arc(margin + 236, rowTop + 26, 27, 0, Math.PI * 2);
+      page.context.fill();
+      const icon = iconImages[category.id];
+      if (icon) {
+        page.context.drawImage(icon, margin + 214, rowTop + 4, 44, 44);
+      }
+
+      page.y += 4;
+      page.context.fillStyle = "#17202a";
+      page.context.font = canvasFont(34, 700);
+      page.context.fillText(titleLines[0] || "", titleX, page.y);
+      page.y += 48;
+      if (titleLines.length > 1) {
+        drawLines(titleLines.slice(1), {
+          x: titleX,
+          lineHeight: 46,
+          font: 34,
+          color: "#17202a",
+          weight: 700
+        });
+      }
+      if (subLines.length > 0) {
+        drawLines(subLines, {
+          x: titleX,
+          lineHeight: 38,
+          font: 25,
+          color: category.color,
+          weight: 600
+        });
+      }
+      if (noteLines.length > 0) {
+        page.y += 4;
+        drawLines(noteLines, {
+          x: titleX,
+          lineHeight: 38,
+          font: 26,
+          color: "#475569"
+        });
+      }
+      if ((item.noteImageIds || []).length > 0) {
+        drawLines([`备注图片 ${item.noteImageIds.length} 张`], {
+          x: titleX,
+          lineHeight: 36,
+          font: 24,
+          color: "#0f766e",
+          weight: 600
+        });
+      }
+      ensureSpace(26);
+      page.context.strokeStyle = "#e2e8f0";
+      page.context.lineWidth = 2;
+      page.context.beginPath();
+      page.context.moveTo(margin, page.y + 8);
+      page.context.lineTo(width - margin, page.y + 8);
+      page.context.stroke();
+      page.y += 28;
+    }
+  });
+  if (!hasAnyItem) {
+    drawInfoBox("这份旅行还没有添加行程。");
+  }
+
+  page.y += 22;
+  drawSectionTitle("AA结算");
+  const result = analyzeTripForSettlement(trip);
+  const paidTotal = Number(result.paidTotalCents);
+  if (paidTotal <= 0) {
+    drawInfoBox("暂无已支付费用，尚未形成结算。");
+  } else {
+    const paidCents = [];
+    const shouldPayCents = [];
+    const remainingNetCents = [];
+    for (let index = 0; index < trip.members.length; index++) {
+      paidCents.push(Number(result.paidCents.get(index)));
+      shouldPayCents.push(Number(result.shouldPayCents.get(index)));
+      remainingNetCents.push(Number(result.remainingNetCents.get(index)));
+    }
+    fillRoundRect(page.context, margin, page.y, contentWidth, 116, 18, "#0f766e");
+    page.context.fillStyle = "#d1fae5";
+    page.context.font = canvasFont(25, 600);
+    page.context.fillText("已支付总额", margin + 26, page.y + 22);
+    page.context.fillStyle = "#ffffff";
+    page.context.font = canvasFont(46, 800);
+    page.context.fillText(`¥${fmtYuan(paidTotal)}`, margin + 26, page.y + 54);
+    page.y += 138;
+
+    const cardGap = 22;
+    const cardWidth = (contentWidth - cardGap) / 2;
+    const cardHeight = 186;
+    for (let index = 0; index < trip.members.length; index++) {
+      if (index % 2 === 0) {
+        ensureSpace(cardHeight + 18);
+      }
+      if (page.y + cardHeight > maxHeight - footerReserve) {
+        startPage(false);
+      }
+      const column = index % 2;
+      const x = margin + column * (cardWidth + cardGap);
+      const y = page.y;
+      fillRoundRect(page.context, x, y, cardWidth, cardHeight, 18, "#ffffff", "#dbe4ee");
+      page.context.fillStyle = "#17202a";
+      page.context.font = canvasFont(30, 800);
+      page.context.fillText(trip.members[index].name, x + 22, y + 20);
+      page.context.fillStyle = "#64748b";
+      page.context.font = canvasFont(22);
+      page.context.fillText("总消费", x + 22, y + 72);
+      page.context.fillStyle = "#17202a";
+      page.context.font = canvasFont(27, 700);
+      page.context.fillText(`¥${fmtYuan(shouldPayCents[index])}`, x + 22, y + 102);
+      page.context.fillStyle = "#64748b";
+      page.context.font = canvasFont(22);
+      page.context.fillText("已支付", x + 22, y + 136);
+      page.context.fillStyle = "#17202a";
+      page.context.font = canvasFont(24, 700);
+      page.context.fillText(`¥${fmtYuan(paidCents[index])}`, x + 96, y + 136);
+      const remaining = remainingNetCents[index];
+      const remainingText = remaining > 0
+        ? `待收 ¥${fmtYuan(remaining)}`
+        : remaining < 0
+          ? `待付 ¥${fmtYuan(-remaining)}`
+          : "已结清";
+      page.context.fillStyle = remaining > 0 ? "#0f766e" : remaining < 0 ? "#dc2626" : "#15803d";
+      page.context.font = canvasFont(23, 700);
+      page.context.textAlign = "right";
+      page.context.fillText(remainingText, x + cardWidth - 20, y + 72);
+      page.context.textAlign = "left";
+      if (column === 1 || index === trip.members.length - 1) {
+        page.y += cardHeight + 18;
+      }
+    }
+    page.y += 8;
+    const pairwise = getPairwiseSummary(trip);
+    const pending = [];
+    for (const entry of pairwise) {
+      if (entry.aRemainingOwesB > 0) {
+        pending.push({
+          from: trip.members[entry.memberA],
+          to: trip.members[entry.memberB],
+          amountCents: entry.aRemainingOwesB
+        });
+      }
+      if (entry.bRemainingOwesA > 0) {
+        pending.push({
+          from: trip.members[entry.memberB],
+          to: trip.members[entry.memberA],
+          amountCents: entry.bRemainingOwesA
+        });
+      }
+    }
+    if (pending.length === 0) {
+      drawInfoBox("已结清，当前没有待转账关系。");
+    } else {
+      for (const transfer of pending) {
+        ensureSpace(70);
+        fillRoundRect(page.context, margin, page.y, contentWidth, 62, 16, "#ffffff", "#dbe4ee");
+        page.context.fillStyle = "#334155";
+        page.context.font = canvasFont(27, 700);
+        page.context.fillText(
+          `${transfer.from.name} → ${transfer.to.name}`,
+          margin + 22,
+          page.y + 17
+        );
+        page.context.fillStyle = "#0f766e";
+        page.context.font = canvasFont(29, 800);
+        page.context.textAlign = "right";
+        page.context.fillText(
+          `¥${fmtYuan(transfer.amountCents)}`,
+          width - margin - 22,
+          page.y + 15
+        );
+        page.context.textAlign = "left";
+        page.y += 76;
+      }
+    }
+  }
+
+  const totalPages = pages.length;
+  const blobs = [];
+  for (let index = 0; index < pages.length; index++) {
+    const draft = pages[index];
+    const finalHeight = Math.min(
+      maxHeight,
+      Math.max(760, Math.ceil((draft.y + 98) / 2) * 2)
+    );
+    const finalCanvas = document.createElement("canvas");
+    finalCanvas.width = width;
+    finalCanvas.height = finalHeight;
+    const context = finalCanvas.getContext("2d");
+    context.drawImage(draft.canvas, 0, 0, width, finalHeight, 0, 0, width, finalHeight);
+    context.textBaseline = "top";
+    context.strokeStyle = "#dbe4ee";
+    context.lineWidth = 2;
+    context.beginPath();
+    context.moveTo(margin, finalHeight - 70);
+    context.lineTo(width - margin, finalHeight - 70);
+    context.stroke();
+    context.fillStyle = "#64748b";
+    context.font = canvasFont(22);
+    context.fillText(
+      `由旅行AA生成 · 内容为 ${formatExportTime(exportedAt)} 的快照`,
+      margin,
+      finalHeight - 48
+    );
+    context.textAlign = "right";
+    context.fillText(
+      `第 ${index + 1} / ${totalPages} 页`,
+      width - margin,
+      finalHeight - 48
+    );
+    context.textAlign = "left";
+    blobs.push(await canvasToBlob(finalCanvas));
+  }
+  return blobs;
 }
 
 function categoryIcon(categoryId, size = 18) {
@@ -4078,24 +5556,90 @@ $app.addEventListener("click", (event) => {
   const trip = currentTrip();
 
   if (action === "open-data-transfer") {
-    state.exportModal = false;
+    closeExportModal();
+    state.exportTripId = null;
+    state.exportInfoOpen = false;
     state.importPreview = null;
     state.view = "dataTransfer";
     render();
-  } else if (action === "open-export-modal") {
-    state.exportIncludeImages = true;
-    state.exportModal = true;
+  } else if (action === "open-export-info") {
+    state.exportInfoOpen = true;
+    renderDataTransfer();
+  } else if (action === "close-export-info") {
+    const isBackdrop = target.classList.contains("modal-backdrop");
+    if (isBackdrop && event.target !== target) {
+      return;
+    }
+    state.exportInfoOpen = false;
+    renderDataTransfer();
+  } else if (action === "select-export-trip") {
+    state.exportTripId = target.dataset.tripId || null;
     state.importPreview = null;
     renderDataTransfer();
+  } else if (action === "open-export-backup") {
+    if (!selectedExportTrip()) {
+      return;
+    }
+    state.importPreview = null;
+    openBackupExport();
+  } else if (action === "open-export-image") {
+    if (!selectedExportTrip()) {
+      return;
+    }
+    state.importPreview = null;
+    openImageExport();
+  } else if (action === "open-export-text") {
+    if (!selectedExportTrip()) {
+      return;
+    }
+    state.importPreview = null;
+    openTextExport();
   } else if (action === "close-export-modal") {
     const isBackdrop = target.classList.contains("modal-backdrop");
     if (isBackdrop && event.target !== target) {
       return;
     }
-    state.exportModal = false;
+    closeExportModal();
     renderDataTransfer();
-  } else if (action === "confirm-export") {
-    exportAllData();
+  } else if (action === "confirm-export-backup") {
+    exportSelectedBackup();
+  } else if (action === "retry-export-backup") {
+    const modal = state.exportModal;
+    if (modal?.type === "backup") {
+      modal.generationId = uid();
+      prepareBackupExport(modal.generationId, state.exportIncludeImages);
+    }
+  } else if (action === "retry-export-image") {
+    const modal = state.exportModal;
+    if (modal?.type === "image") {
+      revokeExportImageUrls(modal);
+      modal.generationId = uid();
+      modal.loading = true;
+      modal.error = false;
+      modal.pages = [];
+      modal.pageIndex = 0;
+      renderDataTransfer();
+      generateExportImages(modal.generationId);
+    }
+  } else if (action === "prev-export-image") {
+    if (state.exportModal?.type === "image") {
+      state.exportModal.pageIndex = Math.max(0, (state.exportModal.pageIndex || 0) - 1);
+      renderDataTransfer();
+    }
+  } else if (action === "next-export-image") {
+    if (state.exportModal?.type === "image") {
+      const lastIndex = Math.max(0, (state.exportModal.pages?.length || 1) - 1);
+      state.exportModal.pageIndex = Math.min(lastIndex, (state.exportModal.pageIndex || 0) + 1);
+      renderDataTransfer();
+    }
+  } else if (action === "save-export-image") {
+    saveExportImagePage();
+  } else if (action === "share-export-image") {
+    shareExportImages();
+  } else if (action === "copy-export-text") {
+    copyExportText();
+  } else if (action === "share-export-text") {
+    shareExportText();
   } else if (action === "choose-import-file") {
     document.getElementById("backup-file-input")?.click();
   } else if (action === "close-import-modal") {
@@ -4155,7 +5699,9 @@ $app.addEventListener("click", (event) => {
       openTripForm(trip.id);
     }
   } else if (action === "back-list") {
-    state.exportModal = false;
+    closeExportModal();
+    state.exportTripId = null;
+    state.exportInfoOpen = false;
     state.importPreview = null;
     state.view = "list";
     render();
@@ -4759,6 +6305,12 @@ document.addEventListener("pointerdown", (event) => {
 $app.addEventListener("change", (event) => {
   if (event.target.id === "export-include-images") {
     state.exportIncludeImages = Boolean(event.target.checked);
+    const modal = state.exportModal;
+    if (modal?.type === "backup" && !modal.loading &&
+        modal.includeImages !== state.exportIncludeImages) {
+      modal.generationId = uid();
+      prepareBackupExport(modal.generationId, state.exportIncludeImages);
+    }
     return;
   }
   if (state.view === "tripForm") {
@@ -5362,8 +6914,10 @@ function saveTripForm() {
     return;
   }
 
+  const tripId = uid();
   const trip = {
-    id: uid(),
+    id: tripId,
+    shareId: tripId,
     name: form.name.trim(),
     startDate: form.startDate,
     endDate: form.endDate,
