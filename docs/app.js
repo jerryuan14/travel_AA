@@ -4,21 +4,102 @@ const STORAGE_KEY = "travel_aa_state_v1";
 const STORAGE_BACKUP_KEY = "travel_aa_state_backup_v1";
 const STORAGE_CORRUPT_KEY = "travel_aa_state_corrupt_v1";
 const DRAFT_KEY = "travel_aa_draft_v1";
+const SHORTCUT_PREFS_KEY = "travel_aa_shortcut_preferences_v1";
 const CURRENT_SCHEMA_VERSION = 3;
 const BACKUP_FORMAT = "travel-aa-backup";
 const BACKUP_VERSION = 2;
 const IMAGE_EXPORT_WIDTH = 1080;
 const IMAGE_EXPORT_MAX_HEIGHT = 2400;
-const CORE_WASM_URL = "./core.wasm?v=20";
+const CORE_WASM_URL = "./core.wasm?v=21";
 
 const CATEGORIES = [
   { id: "play", name: "游玩", color: "#0f766e", icon: "mountain", presets: ["景点", "乐园", "演唱会", "展会", "KTV", "电影", "桌游", "电玩", "手工", "团建", "运动"], subPresets: ["门票", "观光车", "索道", "景区项目", "旅拍", "导览", "装备租赁", "停车"] },
-  { id: "transport", name: "交通", color: "#2563eb", icon: "car", presets: ["高铁", "飞机", "打车", "地铁", "公交", "自驾", "骑行", "轮渡"], subPresets: [] },
-  { id: "food", name: "餐饮", color: "#d97706", icon: "food", presets: ["早餐", "午餐", "晚餐", "饮料", "奶茶", "咖啡", "小吃", "夜宵", "下午茶"], subPresets: [] },
-  { id: "shopping", name: "购物", color: "#db2777", icon: "bag", presets: ["纪念品", "特产", "日用品", "服饰", "美妆"], subPresets: [] },
+  { id: "transport", name: "交通", color: "#2563eb", icon: "bus", presets: ["高铁", "飞机", "打车", "地铁", "公交", "自驾", "骑行", "轮渡"], subPresets: [] },
+  { id: "food", name: "餐饮", color: "#d97706", icon: "food", presets: ["早餐", "午餐", "晚餐", "奶茶", "咖啡", "小吃", "夜宵", "下午茶"], subPresets: [] },
+  { id: "shopping", name: "购物", color: "#db2777", icon: "bag", presets: ["饮料", "零食", "纪念品", "特产", "日用品", "服饰", "美妆", "彩票"], subPresets: [] },
   { id: "hotel", name: "住宿", color: "#7c3aed", icon: "bed", presets: ["酒店", "民宿", "青旅", "露营"], subPresets: [] },
   { id: "other", name: "其他", color: "#64748b", icon: "grid", presets: [], subPresets: [] }
 ];
+
+const SHORTCUT_ICON_MAPS = {
+  play: {
+    presets: {
+      景点: "mountain",
+      乐园: "ferris-wheel",
+      演唱会: "microphone",
+      展会: "booth",
+      KTV: "microphone",
+      电影: "clapperboard",
+      桌游: "dice",
+      电玩: "gamepad",
+      手工: "scissors",
+      团建: "users",
+      运动: "dumbbell"
+    },
+    subPresets: {
+      门票: "ticket",
+      观光车: "sightseeing-car",
+      索道: "cable-car",
+      景区项目: "map",
+      旅拍: "camera",
+      导览: "flag",
+      装备租赁: "backpack",
+      停车: "parking"
+    }
+  },
+  transport: {
+    presets: {
+      高铁: "train",
+      飞机: "plane",
+      打车: "taxi",
+      地铁: "subway",
+      公交: "bus",
+      自驾: "car",
+      骑行: "bicycle",
+      轮渡: "ferry"
+    },
+    subPresets: {}
+  },
+  food: {
+    presets: {
+      早餐: "breakfast",
+      午餐: "rice-bowl",
+      晚餐: "rice-bowl",
+      奶茶: "cup-straw",
+      咖啡: "coffee",
+      小吃: "skewer",
+      夜宵: "skewer",
+      下午茶: "cake-triangle"
+    },
+    subPresets: {}
+  },
+  shopping: {
+    presets: {
+      饮料: "water-bottle",
+      零食: "snack",
+      纪念品: "gift",
+      特产: "package",
+      日用品: "water-bottle",
+      服饰: "shirt",
+      美妆: "cosmetics",
+      彩票: "lottery"
+    },
+    subPresets: {}
+  },
+  hotel: {
+    presets: {
+      酒店: "bed",
+      民宿: "bed",
+      青旅: "bunk-bed",
+      露营: "tent"
+    },
+    subPresets: {}
+  },
+  other: {
+    presets: {},
+    subPresets: {}
+  }
+};
 
 const MEMBER_COLORS = ["#0f766e", "#2563eb", "#d97706", "#db2777", "#7c3aed", "#0891b2"];
 
@@ -34,10 +115,49 @@ const ICONS = {
   chevron: '<path d="m6 9 6 6 6-6"/>',
   mountain: '<path d="m8 3 4 8 5-5 5 15H2L8 3z"/>',
   car: '<path d="M5 11 6.5 6.5A2 2 0 0 1 8.4 5h7.2a2 2 0 0 1 1.9 1.5L19 11"/><path d="M4 11h16a1 1 0 0 1 1 1v4h-2v2H5v-2H3v-4a1 1 0 0 1 1-1z"/><path d="M7 15h.01M17 15h.01"/>',
-  food: '<path d="M7 3v7a2 2 0 0 0 2 2v9M9 12V3M4 3v7"/>',
+  bus: '<rect x="4" y="3" width="16" height="15" rx="2"/><path d="M4 10h16M7 7h10M8 18v2M16 18v2"/><circle cx="8" cy="14" r="1"/><circle cx="16" cy="14" r="1"/>',
+  food: '<path d="M7 3v6a2 2 0 0 0 2 2h1V3M8 11v10"/><path d="M16 3c-2 0-3 2-3 5s1 5 3 5v8M16 3v18"/>',
   bag: '<path d="M6 7h12l1 14H5L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/>',
   bed: '<path d="M3 7v11M3 13h18v5M7 11V7h10v4M7 11h10"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+  "ferris-wheel": '<circle cx="12" cy="10" r="7"/><circle cx="12" cy="10" r="2"/><path d="M12 3v3M12 14v3M5 10h3M16 10h3M7 5l2 2M17 5l-2 2M7 15l2-2M17 15l-2-2M12 17v4M8 21h8"/>',
+  microphone: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/>',
+  booth: '<path d="M4 10 5 4h14l1 6M5 10v10h14V10M9 20v-6h6v6M4 10h16"/>',
+  clapperboard: '<path d="M4 8h16v11H4zM4 8l2-4h14l-2 4M8 4 6 8M12 4l-2 4M16 4l-2 4"/>',
+  dice: '<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="8.5" cy="8.5" r="1"/><circle cx="15.5" cy="15.5" r="1"/><circle cx="12" cy="12" r="1"/>',
+  gamepad: '<path d="M7 8h10a4 4 0 0 1 4 4l-1 5a2 2 0 0 1-3 1l-2-2H9l-2 2a2 2 0 0 1-3-1l-1-5a4 4 0 0 1 4-4Z"/><path d="M8 11v4M6 13h4M15 12h.01M17 14h.01"/>',
+  scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="m8.5 8.5 11 11M8.5 15.5 19.5 4.5"/>',
+  dumbbell: '<path d="M6 7v10M3 9v6M18 7v10M21 9v6M6 12h12"/>',
+  ticket: '<path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4Z"/><path d="M14 5v14M9 10h2M9 14h2"/>',
+  "sightseeing-car": '<path d="M4 13V9l2-3h12l2 3v4M4 13h16v4H4z"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/><path d="M7 9h10M8 13v2M16 13v2"/>',
+  "cable-car": '<path d="M3 5h18M7 5v4M17 5v4"/><rect x="6" y="9" width="5" height="7" rx="1"/><rect x="13" y="9" width="5" height="7" rx="1"/><path d="M8.5 16v3M15.5 16v3"/>',
+  map: '<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3Z"/><path d="M9 3v15M15 6v15"/>',
+  camera: '<path d="M4 8h4l2-3h4l2 3h4v11H4z"/><circle cx="12" cy="13" r="3"/>',
+  flag: '<path d="M6 21V4M6 4l12 5-12 5"/>',
+  backpack: '<path d="M7 9a5 5 0 0 1 10 0v11H7z"/><path d="M9 9V6a3 3 0 0 1 6 0v3M5 11h14M10 16h4"/>',
+  parking: '<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M9 17V7h4a3 3 0 0 1 0 6H9"/>',
+  train: '<rect x="6" y="3" width="12" height="14" rx="3"/><path d="M6 10h12M9 21l2-4M15 21l-2-4M9 7h6"/><circle cx="9" cy="14" r="1"/><circle cx="15" cy="14" r="1"/>',
+  plane: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
+  taxi: '<path d="M5 11 6.5 7h11L19 11"/><path d="M4 11h16v6h-2v2H6v-2H4z"/><path d="M9 7V5h6v2M7 14h.01M17 14h.01"/>',
+  subway: '<rect x="5" y="3" width="14" height="15" rx="4"/><path d="M8 11h8M8 7h8M8 21l2-3M16 21l-2-3"/><circle cx="9" cy="14" r="1"/><circle cx="15" cy="14" r="1"/>',
+  bicycle: '<circle cx="5.5" cy="17.5" r="3.5"/><circle cx="18.5" cy="17.5" r="3.5"/><path d="M5.5 17.5 10 9h4l4.5 8.5M10 9l3 8.5M14 9l-1-3h3"/>',
+  ferry: '<path d="M4 15 6 8h12l2 7-3 4H7Z"/><path d="M9 8V5h6v3M3 20c2 1 4 1 6 0s4-1 6 0 4 1 6 0"/>',
+  breakfast: '<path d="M5 14a7 7 0 1 1 14 0c0 3-2 6-5 6H9c-2 0-4-3-4-6Z"/><circle cx="12" cy="13" r="2"/>',
+  "rice-bowl": '<path d="M4 11h16a8 8 0 0 1-16 0Z"/><path d="M7 20h10M8 8c0-3 2-5 4-5s4 2 4 5"/>',
+  "cup-straw": '<path d="M6 8h12l-1 12H7Z"/><path d="M5 8h14M10 8l5-5M15 3h3"/>',
+  coffee: '<path d="M4 9h13v6a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4Z"/><path d="M17 10h2a2 2 0 0 1 0 4h-2M7 4c0 2 1 2 1 4M11 4c0 2 1 2 1 4"/>',
+  skewer: '<path d="M5 19 19 5M8 16l-2-2M12 12l-2-2M16 8l-2-2"/>',
+  "cake-triangle": '<path d="M5 18 17 7l2 11Z"/><path d="M8 15h7M11 11l1 7"/>',
+  "water-bottle": '<path d="M9 3h6M10 3v3l-2 2v12h8V8l-2-2V3M9 11h6"/>',
+  snack: '<path d="M5 11h14l-2 8H7Z"/><path d="M7 11a5 5 0 0 1 10 0M9 19v1M12 19v1M15 19v1"/>',
+  gift: '<rect x="3" y="8" width="18" height="4"/><path d="M5 12v9h14v-9M12 8v13M12 8c-4-1-5-5-2-5s2 4 2 5ZM12 8c4-1 5-5 2-5s-2 4-2 5Z"/>',
+  package: '<path d="m4 7 8-4 8 4-8 4Z"/><path d="M4 7v10l8 4 8-4V7M12 11v10"/>',
+  shirt: '<path d="m8 4-5 3 2 4 3-1v10h8V10l3 1 2-4-5-3a4 4 0 0 1-8 0Z"/>',
+  cosmetics: '<path d="M9 14 16 3l4 2-7 11Z"/><rect x="6" y="14" width="7" height="6" rx="2"/>',
+  lottery: '<circle cx="12" cy="12" r="8"/><path d="M8 8c0 2-2 2-2 4M15 9a2 2 0 0 0-4 0c0 2 3 2 3 4a2 2 0 0 1-4 0"/>',
+  house: '<path d="m3 11 9-8 9 8M5 10v10h14V10M9 20v-6h6v6"/>',
+  "bunk-bed": '<rect x="4" y="4" width="16" height="5" rx="1"/><rect x="4" y="15" width="16" height="5" rx="1"/><path d="M6 9v6M18 9v6M7 6h4M7 17h4"/>',
+  tent: '<path d="M3 20 12 4l9 16ZM12 4v16M8 20l4-6 4 6"/>',
   image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-4-4-8 8"/>',
   grip: '<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>',
   info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
@@ -68,6 +188,7 @@ const state = {
   memberModal: null,
   expandedExpenseId: null,
   splitModeInfoOpen: false,
+  shortcutEditor: null,
   memberDropdown: null,
   dropdownScrollTop: 0,
   amountFlashExpenseId: null,
@@ -93,6 +214,9 @@ let pendingConfirm = null;
 let pendingUpdateWorker = null;
 let reloadingForUpdate = false;
 let draftPersistTimer = null;
+let shortcutPreferences = null;
+let shortcutPress = null;
+let shortcutSuppressClickUntil = 0;
 
 const $app = document.getElementById("app");
 const $toast = document.getElementById("toast");
@@ -295,6 +419,150 @@ function currentTrip() {
 
 function categoryById(id) {
   return CATEGORIES.find((category) => category.id === id) || CATEGORIES[0];
+}
+
+function emptyShortcutPreferences() {
+  return {
+    version: 1,
+    global: { presets: {}, subPresets: {} },
+    trips: {}
+  };
+}
+
+function cleanShortcutList(rawList) {
+  if (!Array.isArray(rawList)) {
+    return null;
+  }
+  const seen = new Set();
+  const result = [];
+  for (const rawName of rawList) {
+    const name = String(rawName ?? "").trim().slice(0, 12);
+    if (!name || seen.has(name)) {
+      continue;
+    }
+    seen.add(name);
+    result.push(name);
+  }
+  return result;
+}
+
+function cleanShortcutBucket(rawBucket) {
+  const bucket = { presets: {}, subPresets: {} };
+  if (!rawBucket || typeof rawBucket !== "object") {
+    return bucket;
+  }
+  for (const kind of ["presets", "subPresets"]) {
+    const source = rawBucket[kind];
+    if (!source || typeof source !== "object") {
+      continue;
+    }
+    for (const category of CATEGORIES) {
+      if (Array.isArray(source[category.id])) {
+        bucket[kind][category.id] = cleanShortcutList(source[category.id]);
+      }
+    }
+  }
+  return bucket;
+}
+
+function loadShortcutPreferences() {
+  try {
+    const raw = localStorage.getItem(SHORTCUT_PREFS_KEY);
+    if (!raw) {
+      return emptyShortcutPreferences();
+    }
+    const parsed = JSON.parse(raw);
+    const preferences = emptyShortcutPreferences();
+    preferences.global = cleanShortcutBucket(parsed?.global);
+    if (parsed?.trips && typeof parsed.trips === "object") {
+      for (const [tripId, bucket] of Object.entries(parsed.trips)) {
+        preferences.trips[tripId] = cleanShortcutBucket(bucket);
+      }
+    }
+    return preferences;
+  } catch {
+    return emptyShortcutPreferences();
+  }
+}
+
+function ensureShortcutPreferences() {
+  if (!shortcutPreferences) {
+    shortcutPreferences = loadShortcutPreferences();
+  }
+  return shortcutPreferences;
+}
+
+function saveShortcutPreferences() {
+  try {
+    localStorage.setItem(
+      SHORTCUT_PREFS_KEY,
+      JSON.stringify(ensureShortcutPreferences())
+    );
+    return true;
+  } catch (error) {
+    console.error("Failed to save shortcut preferences", error);
+    toast("快捷设置保存失败");
+    return false;
+  }
+}
+
+function getShortcutListForScope(tripId, categoryId, kind, scope) {
+  const category = categoryById(categoryId);
+  const defaults = [...(category[kind] || [])];
+  const preferences = ensureShortcutPreferences();
+  if (scope === "global") {
+    const globalList = preferences.global?.[kind]?.[categoryId];
+    return Array.isArray(globalList) ? [...globalList] : defaults;
+  }
+  if (tripId) {
+    const tripList = preferences.trips?.[tripId]?.[kind]?.[categoryId];
+    if (Array.isArray(tripList)) {
+      return [...tripList];
+    }
+  }
+  return getShortcutListForScope(null, categoryId, kind, "global");
+}
+
+function getShortcutList(tripId, categoryId, kind) {
+  return getShortcutListForScope(tripId, categoryId, kind, "trip");
+}
+
+function setShortcutListForScope(tripId, categoryId, kind, scope, rawList) {
+  if (!["presets", "subPresets"].includes(kind) || !categoryById(categoryId)) {
+    return false;
+  }
+  const preferences = ensureShortcutPreferences();
+  const list = cleanShortcutList(rawList) || [];
+  if (scope === "global") {
+    preferences.global[kind][categoryId] = list;
+    for (const bucket of Object.values(preferences.trips)) {
+      if (bucket?.[kind] && Object.prototype.hasOwnProperty.call(bucket[kind], categoryId)) {
+        delete bucket[kind][categoryId];
+      }
+    }
+  } else if (tripId) {
+    if (!preferences.trips[tripId]) {
+      preferences.trips[tripId] = { presets: {}, subPresets: {} };
+    }
+    preferences.trips[tripId][kind][categoryId] = list;
+  } else {
+    return false;
+  }
+  return saveShortcutPreferences();
+}
+
+function deleteTripShortcutPreferences(tripId) {
+  const preferences = ensureShortcutPreferences();
+  if (preferences.trips && Object.prototype.hasOwnProperty.call(preferences.trips, tripId)) {
+    delete preferences.trips[tripId];
+    saveShortcutPreferences();
+  }
+}
+
+function shortcutIconForName(categoryId, kind, name) {
+  const category = categoryById(categoryId);
+  const mapped = SHORTCUT_ICON_MAPS[categoryId]?.[kind]?.[String(name || "").trim()];
+  return mapped || category.icon;
 }
 
 function memberById(trip, id) {
@@ -2791,9 +3059,9 @@ async function buildTripImagePages(trip, exportedAt = new Date()) {
   return blobs;
 }
 
-function categoryIcon(categoryId, size = 18) {
+function categoryIcon(categoryId, size = 18, iconName = null) {
   const category = categoryById(categoryId);
-  return `<span class="category-icon" style="color:${category.color}">${icon(category.icon || "grid", size)}</span>`;
+  return `<span class="category-icon" style="color:${category.color}">${icon(iconName || category.icon || "grid", size)}</span>`;
 }
 
 function itemTimeInterval(item) {
@@ -3451,6 +3719,7 @@ function renderTrip(preserveScroll = false) {
 
 function renderItemCard(trip, item) {
   const category = categoryById(item.categoryId);
+  const itemIcon = shortcutIconForName(item.categoryId, "presets", item.title);
   const paidState = itemPaidState(item);
   const expanded = state.expandedItemId === item.id;
   const showMultiMember = trip.members.length > 1;
@@ -3479,7 +3748,10 @@ function renderItemCard(trip, item) {
         : "自定义";
       const payerText = expense.payerId ? `${memberName(trip, expense.payerId)}支付` : "未设置支付";
       const showSubName = category.id === "play" && Boolean(expense.subName?.trim());
-      const avatars = expenseDisplayMemberIds(trip, expense)
+      const displayMemberIds = expenseDisplayMemberIds(trip, expense);
+      const allParticipating = showMultiMember &&
+        displayMemberIds.length === trip.members.length;
+      const avatars = displayMemberIds
         .map((id) => {
           const index = trip.members.findIndex((member) => member.id === id);
           const member = trip.members[index];
@@ -3489,12 +3761,26 @@ function renderItemCard(trip, item) {
           return `<span class="mini-avatar" style="background:${memberColor(index)}" title="${escapeHtml(member.name)}">${escapeHtml(member.name.slice(0, 1))}</span>`;
         })
         .join("");
+      const participation = showMultiMember
+        ? allParticipating
+          ? `<span class="expense-participation">全员参与</span>`
+          : `<span class="mini-avatar-stack">${avatars}</span>`
+        : "";
+      const subIcon = showSubName
+        ? shortcutIconForName(category.id, "subPresets", expense.subName.trim())
+        : null;
       const summary = `
         <div class="expense-summary-row">
-          ${showSubName ? `<span class="expense-subname">${escapeHtml(expense.subName.trim())}</span>` : ""}
-          <span class="mini-avatar-stack">${avatars}</span>
-          ${showMultiMember ? `<span class="expense-per-person">${escapeHtml(perPersonText)}</span>` : ""}
-          ${showMultiMember ? `<span class="expense-payer">${escapeHtml(payerText)}</span>` : ""}
+          <div class="expense-summary-scroll">
+            ${showSubName ? `
+              <span class="expense-subname">
+                <span class="expense-subicon" style="color:${category.color}">${icon(subIcon, 14)}</span>
+                <span>${escapeHtml(expense.subName.trim())}</span>
+              </span>` : ""}
+            ${participation}
+            ${showMultiMember ? `<span class="expense-per-person">${escapeHtml(perPersonText)}</span>` : ""}
+            ${showMultiMember ? `<span class="expense-payer">${escapeHtml(payerText)}</span>` : ""}
+          </div>
           <span class="expense-total">${escapeHtml(amountText)}</span>
         </div>`;
       return summary + (expanded ? renderExpenseDetailsOnly(expense) : "");
@@ -3515,7 +3801,7 @@ function renderItemCard(trip, item) {
         <div class="item-main">
           <div class="item-title-row">
             <div class="item-title-left">
-              ${categoryIcon(item.categoryId, 17)}
+              ${categoryIcon(item.categoryId, 17, itemIcon)}
               <span class="item-title">${escapeHtml(item.title || "未命名行程")}</span>
             </div>
             <div class="item-actions">
@@ -3615,6 +3901,152 @@ function renderItemFormWithDropdownScroll(scrollTop) {
   renderItemForm(true);
 }
 
+function renderShortcutEditorModal() {
+  const editor = state.shortcutEditor;
+  if (!editor) {
+    return "";
+  }
+  const category = categoryById(editor.categoryId);
+  const title = editor.kind === "presets"
+    ? `编辑「${category.name}」快捷名称`
+    : `编辑「${category.name}」子项目快捷名称`;
+  const placeholder = editor.kind === "presets"
+    ? "添加快捷名称"
+    : "添加子项目快捷名称";
+  const items = editor.draft.map((name, index) => `
+    <button class="shortcut-editor-item" data-action="delete-shortcut-item" data-shortcut-item data-index="${index}" data-name="${escapeHtml(name)}">
+      <span class="shortcut-editor-name">${escapeHtml(name)}</span>
+      <span class="shortcut-editor-x" aria-hidden="true">${icon("x", 12)}</span>
+    </button>`).join("");
+  return `
+    <div class="modal-backdrop shortcut-editor-backdrop">
+      <div class="modal-card shortcut-editor-modal">
+        <div class="modal-head">
+          <h2>${escapeHtml(title)}</h2>
+          <button class="icon-btn" data-action="cancel-shortcut-editor" aria-label="关闭">${icon("x", 20)}</button>
+        </div>
+        <div class="modal-divider"></div>
+        <div class="segmented shortcut-scope-control">
+          <button class="${editor.scope === "trip" ? "active" : ""}" data-action="set-shortcut-scope" data-scope="trip">仅应用到此旅行</button>
+          <button class="${editor.scope === "global" ? "active" : ""}" data-action="set-shortcut-scope" data-scope="global">应用到全部旅行</button>
+        </div>
+        <div class="shortcut-editor-list" id="shortcut-editor-list">
+          ${items || `<div class="empty shortcut-editor-empty">暂无快捷名称</div>`}
+        </div>
+        <div class="shortcut-add-row">
+          <input class="input" id="shortcut-new-name" maxlength="12" autocomplete="off" placeholder="${placeholder}" />
+          <button class="icon-btn shortcut-add-btn" data-action="add-shortcut-item" aria-label="添加">${icon("plus", 18)}</button>
+        </div>
+        <div class="row shortcut-editor-actions">
+          <button class="btn ghost grow" data-action="cancel-shortcut-editor">取消</button>
+          <button class="btn primary grow" data-action="save-shortcut-editor">完成</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function openShortcutEditor(kind, categoryId, tripId, expenseIndex = null) {
+  if (!tripId || !["presets", "subPresets"].includes(kind)) {
+    return;
+  }
+  state.shortcutEditor = {
+    tripId,
+    categoryId,
+    kind,
+    scope: "trip",
+    draft: getShortcutListForScope(tripId, categoryId, kind, "trip"),
+    returnFocusSelector: kind === "presets"
+      ? "#item-title"
+      : `[data-subname-input="${Number(expenseIndex)}"]`
+  };
+  renderItemForm(true);
+  requestAnimationFrame(() => {
+    const list = document.getElementById("shortcut-editor-list");
+    if (list) {
+      list.scrollTop = 0;
+    }
+  });
+}
+
+function closeShortcutEditor(save) {
+  const editor = state.shortcutEditor;
+  if (!editor) {
+    return;
+  }
+  if (save) {
+    const saved = setShortcutListForScope(
+      editor.tripId,
+      editor.categoryId,
+      editor.kind,
+      editor.scope,
+      editor.draft
+    );
+    if (!saved) {
+      return;
+    }
+  }
+  const focusSelector = editor.returnFocusSelector;
+  state.shortcutEditor = null;
+  cancelShortcutPress();
+  renderItemForm(true);
+  requestAnimationFrame(() => {
+    const input = document.querySelector(focusSelector);
+    input?.focus();
+  });
+}
+
+function switchShortcutEditorScope(scope) {
+  const editor = state.shortcutEditor;
+  if (!editor || !["trip", "global"].includes(scope) || editor.scope === scope) {
+    return;
+  }
+  editor.scope = scope;
+  editor.draft = getShortcutListForScope(
+    editor.tripId,
+    editor.categoryId,
+    editor.kind,
+    scope
+  );
+  renderItemForm(true);
+}
+
+function deleteShortcutEditorItem(index) {
+  const editor = state.shortcutEditor;
+  if (!editor || index < 0 || index >= editor.draft.length) {
+    return;
+  }
+  editor.draft.splice(index, 1);
+  renderItemForm(true);
+}
+
+function addShortcutEditorItem() {
+  const editor = state.shortcutEditor;
+  if (!editor) {
+    return;
+  }
+  const input = document.getElementById("shortcut-new-name");
+  const name = (input?.value || "").trim().slice(0, 12);
+  if (!name) {
+    input?.focus();
+    return;
+  }
+  if (editor.draft.includes(name)) {
+    toast("快捷名称已存在");
+    input?.focus();
+    return;
+  }
+  editor.draft.push(name);
+  renderItemForm(true);
+  requestAnimationFrame(() => {
+    const nextInput = document.getElementById("shortcut-new-name");
+    const list = document.getElementById("shortcut-editor-list");
+    nextInput?.focus();
+    if (list) {
+      list.scrollTop = list.scrollHeight;
+    }
+  });
+}
+
 function renderItemForm(preserveScroll = false) {
   const scrollY = window.scrollY;
   const trip = currentTrip();
@@ -3625,10 +4057,15 @@ function renderItemForm(preserveScroll = false) {
   const dayOptions = dates.map((date, index) => `<option value="${index}" ${draft.dayIndex === index ? "selected" : ""}>${escapeHtml(formatDay(date, index))}</option>`).join("");
 
   const categoryChips = CATEGORIES.map((cat) => `
-    <button class="chip ${cat.id === draft.categoryId ? "active" : ""}" data-action="set-category" data-category="${cat.id}">${escapeHtml(cat.name)}</button>`).join("");
+    <button class="category-option ${cat.id === draft.categoryId ? "active" : ""}" data-action="set-category" data-category="${cat.id}">
+      <span class="category-option-icon">${categoryIcon(cat.id, 22)}</span>
+      <span class="category-option-label">${escapeHtml(cat.name)}</span>
+    </button>`).join("");
 
-  const presetChips = category.presets.map((preset) => `
-    <button class="chip" data-action="set-title" data-value="${escapeHtml(preset)}">${escapeHtml(preset)}</button>`).join("");
+  const presetList = getShortcutList(trip.id, category.id, "presets");
+  const presetChips = presetList.map((preset) => `
+    <button class="chip" data-action="set-title" data-value="${escapeHtml(preset)}">${escapeHtml(preset)}</button>`).join("")
+    + `<button class="chip preset-edit-btn" data-action="open-shortcut-editor" data-kind="presets" data-category="${category.id}">编辑</button>`;
 
   const expenseEditors = draft.expenses
     .map((expense, index) => renderExpenseEditor(trip, draft, expense, index, isPlay))
@@ -3647,7 +4084,7 @@ function renderItemForm(preserveScroll = false) {
       <main class="page">
         <div class="form-block">
           <label class="form-label">分类</label>
-          <div class="chip-row">${categoryChips}</div>
+          <div class="category-grid">${categoryChips}</div>
         </div>
         <div class="form-block">
           <label class="form-label" for="item-title">名称</label>
@@ -3687,6 +4124,7 @@ function renderItemForm(preserveScroll = false) {
       </main>
       ${state.detailDeleteConfirm ? renderDetailDeleteModal() : ""}
       ${state.splitModeInfoOpen ? renderSplitModeInfoModal() : ""}
+      ${state.shortcutEditor ? renderShortcutEditorModal() : ""}
     </div>`;
   scheduleDraftSnapshot();
   if (state.memberDropdown) {
@@ -3883,8 +4321,12 @@ function renderExpenseEditor(trip, draft, expense, index, isPlay) {
   const showSubNameHide = showSubNameRow && index === 0 && expenseCount === 1;
   const showDeleteExpense = isPlay && expenseCount >= 2;
   const expanded = showMultiMember && state.expandedExpenseId === expense.id;
-  const subPresets = category.subPresets.map((preset) => `
-    <button class="chip" data-action="set-subname" data-expense="${index}" data-value="${escapeHtml(preset)}">${escapeHtml(preset)}</button>`).join("");
+  const subPresetList = isPlay
+    ? getShortcutList(trip.id, category.id, "subPresets")
+    : [];
+  const subPresets = subPresetList.map((preset) => `
+    <button class="chip" data-action="set-subname" data-expense="${index}" data-value="${escapeHtml(preset)}">${escapeHtml(preset)}</button>`).join("")
+    + (isPlay ? `<button class="chip preset-edit-btn" data-action="open-shortcut-editor" data-kind="subPresets" data-category="${category.id}" data-expense="${index}">编辑</button>` : "");
   const fixedShares = expenseFixedShares(expense);
   const selectedIds = new Set(expense.participantIds || []);
   const selectedMembers = trip.members
@@ -5569,6 +6011,17 @@ $app.addEventListener("click", (event) => {
     state.dragMoved = false;
     return;
   }
+  if (shortcutSuppressClickUntil &&
+      Date.now() < shortcutSuppressClickUntil &&
+      event.target.closest("[data-shortcut-item]")) {
+    shortcutSuppressClickUntil = 0;
+    return;
+  }
+  const scrolledSummary = event.target.closest(".expense-summary-scroll");
+  if (scrolledSummary &&
+      Number(scrolledSummary.dataset.ignoreClickUntil || 0) > Date.now()) {
+    return;
+  }
   const target = event.target.closest("[data-action]");
   if (!target) {
     return;
@@ -5576,7 +6029,26 @@ $app.addEventListener("click", (event) => {
   const action = target.dataset.action;
   const trip = currentTrip();
 
-  if (action === "open-data-transfer") {
+  if (action === "open-shortcut-editor") {
+    if (trip) {
+      openShortcutEditor(
+        target.dataset.kind,
+        target.dataset.category,
+        trip.id,
+        target.dataset.expense
+      );
+    }
+  } else if (action === "cancel-shortcut-editor") {
+    closeShortcutEditor(false);
+  } else if (action === "save-shortcut-editor") {
+    closeShortcutEditor(true);
+  } else if (action === "set-shortcut-scope") {
+    switchShortcutEditorScope(target.dataset.scope);
+  } else if (action === "delete-shortcut-item") {
+    deleteShortcutEditorItem(Number(target.dataset.index));
+  } else if (action === "add-shortcut-item") {
+    addShortcutEditorItem();
+  } else if (action === "open-data-transfer") {
     closeExportModal();
     state.exportTripId = null;
     state.exportInfoOpen = false;
@@ -5758,6 +6230,7 @@ $app.addEventListener("click", (event) => {
             return;
           }
           deleteImagesByIds(imageIds);
+          deleteTripShortcutPreferences(tripId);
           if (state.pendingDraft?.tripId === tripId) {
             clearDraftSnapshot();
             state.pendingDraft = null;
@@ -6306,6 +6779,8 @@ $app.addEventListener("wheel", (event) => {
 $app.addEventListener("scroll", (event) => {
   if (event.target?.classList?.contains("day-tabs")) {
     state.dayTabsScrollLeft = event.target.scrollLeft;
+  } else if (event.target?.classList?.contains("expense-summary-scroll")) {
+    event.target.dataset.ignoreClickUntil = String(Date.now() + 180);
   } else if (event.target?.classList?.contains("time-column") &&
     event.target.closest(".inline-time-picker")) {
     clearTimeout(event.target._timeScrollTimer);
@@ -6532,6 +7007,13 @@ $app.addEventListener("input", (event) => {
   }
 });
 
+$app.addEventListener("keydown", (event) => {
+  if (event.target.id === "shortcut-new-name" && event.key === "Enter") {
+    event.preventDefault();
+    addShortcutEditorItem();
+  }
+});
+
 $app.addEventListener("change", async (event) => {
   if (event.target.id === "note-image-input" && event.target.files?.[0]) {
     state.draft.noteImageIds = state.draft.noteImageIds || [];
@@ -6577,6 +7059,133 @@ $app.addEventListener("change", async (event) => {
     await handleImportFile(event.target.files[0]);
     event.target.value = "";
   }
+});
+
+function removeShortcutPointerListeners() {
+  window.removeEventListener("pointermove", onShortcutPointerMove);
+  window.removeEventListener("pointerup", onShortcutPointerUp);
+  window.removeEventListener("pointercancel", onShortcutPointerCancel);
+}
+
+function cancelShortcutPress() {
+  if (shortcutPress?.timer) {
+    window.clearTimeout(shortcutPress.timer);
+  }
+  document.querySelectorAll(".shortcut-editor-item.dragging, .shortcut-editor-item.drag-target")
+    .forEach((item) => item.classList.remove("dragging", "drag-target"));
+  document.getElementById("shortcut-editor-list")?.classList.remove("sorting");
+  removeShortcutPointerListeners();
+  shortcutPress = null;
+}
+
+function onShortcutPointerMove(event) {
+  const press = shortcutPress;
+  if (!press || event.pointerId !== press.pointerId) {
+    return;
+  }
+  const distance = Math.hypot(event.clientX - press.startX, event.clientY - press.startY);
+  if (!press.longPressed) {
+    if (distance > 6) {
+      cancelShortcutPress();
+    }
+    return;
+  }
+  event.preventDefault();
+  const candidates = [...document.querySelectorAll(".shortcut-editor-item:not(.dragging)")];
+  let nearest = null;
+  let nearestDistance = Infinity;
+  for (const candidate of candidates) {
+    const rect = candidate.getBoundingClientRect();
+    const dx = event.clientX - (rect.left + rect.width / 2);
+    const dy = event.clientY - (rect.top + rect.height / 2);
+    const candidateDistance = dx * dx + dy * dy;
+    if (candidateDistance < nearestDistance) {
+      nearestDistance = candidateDistance;
+      nearest = candidate;
+    }
+  }
+  if (!nearest) {
+    return;
+  }
+  const targetIndex = Number(nearest.dataset.index);
+  if (targetIndex === press.targetIndex) {
+    return;
+  }
+  press.targetIndex = targetIndex;
+  document.querySelectorAll(".shortcut-editor-item.drag-target")
+    .forEach((item) => item.classList.remove("drag-target"));
+  nearest.classList.add("drag-target");
+}
+
+function onShortcutPointerUp(event) {
+  const press = shortcutPress;
+  if (!press || event.pointerId !== press.pointerId) {
+    return;
+  }
+  if (!press.longPressed) {
+    cancelShortcutPress();
+    return;
+  }
+  event.preventDefault();
+  const editor = state.shortcutEditor;
+  if (editor && press.targetIndex !== press.startIndex &&
+      press.startIndex >= 0 && press.startIndex < editor.draft.length) {
+    const [moved] = editor.draft.splice(press.startIndex, 1);
+    const targetIndex = Math.min(Math.max(0, press.targetIndex), editor.draft.length);
+    editor.draft.splice(targetIndex, 0, moved);
+  }
+  shortcutSuppressClickUntil = Date.now() + 260;
+  cancelShortcutPress();
+  renderItemForm(true);
+}
+
+function onShortcutPointerCancel(event) {
+  if (shortcutPress && event.pointerId === shortcutPress.pointerId) {
+    cancelShortcutPress();
+  }
+}
+
+document.addEventListener("touchmove", (event) => {
+  if (shortcutPress?.longPressed) {
+    event.preventDefault();
+  }
+}, { passive: false });
+
+$app.addEventListener("pointerdown", (event) => {
+  const item = event.target.closest("[data-shortcut-item]");
+  if (!item) {
+    return;
+  }
+  cancelShortcutPress();
+  const pointerId = event.pointerId;
+  const startIndex = Number(item.dataset.index);
+  shortcutPress = {
+    item,
+    pointerId,
+    startIndex,
+    targetIndex: startIndex,
+    startX: event.clientX,
+    startY: event.clientY,
+    longPressed: false,
+    timer: null
+  };
+  shortcutPress.timer = window.setTimeout(() => {
+    if (!shortcutPress || shortcutPress.pointerId !== pointerId) {
+      return;
+    }
+    shortcutPress.longPressed = true;
+    shortcutPress.item.classList.add("dragging");
+    document.getElementById("shortcut-editor-list")?.classList.add("sorting");
+    try {
+      shortcutPress.item.setPointerCapture?.(pointerId);
+    } catch {
+      // Synthetic pointer events may not have an active pointer to capture.
+    }
+    navigator.vibrate?.(10);
+  }, 350);
+  window.addEventListener("pointermove", onShortcutPointerMove, { passive: false });
+  window.addEventListener("pointerup", onShortcutPointerUp);
+  window.addEventListener("pointercancel", onShortcutPointerCancel);
 });
 
 $app.addEventListener("pointerdown", (event) => {
@@ -7071,6 +7680,7 @@ async function registerServiceWorker() {
 
 async function init() {
   const loadResult = loadState();
+  shortcutPreferences = loadShortcutPreferences();
   if (loadResult.needsSave) {
     saveState();
   }

@@ -1,11 +1,11 @@
-const CACHE = "travel-aa-v20";
+const CACHE = "travel-aa-v21";
 const ASSETS = [
   "./",
   "./index.html",
-  "./style.css?v=20",
-  "./app.js?v=20",
-  "./core.js?v=20",
-  "./core.wasm?v=20",
+  "./style.css?v=21",
+  "./app.js?v=21",
+  "./core.js?v=21",
+  "./core.wasm?v=21",
   "./manifest.webmanifest",
   "./icons/icon-192.png",
   "./icons/icon-512.png"

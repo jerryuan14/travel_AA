@@ -434,6 +434,57 @@ button {
   gap: 8px;
 }
 
+.category-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.category-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 3px 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.category-option-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: #f1f5f9;
+}
+
+.category-option:not(.active) .category-option-icon .category-icon {
+  color: var(--muted) !important;
+}
+
+.category-option.active .category-option-icon {
+  background: var(--primary-soft);
+  box-shadow: inset 0 0 0 1px rgba(15, 118, 110, 0.16);
+}
+
+.category-option-label {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.category-option.active .category-option-label {
+  color: var(--primary);
+  font-weight: 700;
+}
+
 .chip {
   display: inline-flex;
   align-items: center;
@@ -450,6 +501,131 @@ button {
   border-color: var(--primary);
   background: var(--primary-soft);
   color: var(--primary);
+}
+
+.preset-edit-btn {
+  border-style: dashed;
+  color: var(--primary);
+}
+
+.shortcut-editor-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 500px);
+  overflow: hidden;
+}
+
+.shortcut-editor-modal > * {
+  flex-shrink: 0;
+}
+
+.shortcut-scope-control {
+  display: flex;
+  width: 100%;
+  margin-bottom: 12px;
+}
+
+.shortcut-scope-control button {
+  flex: 1;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.shortcut-editor-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  flex: 1 1 auto;
+  gap: 8px;
+  min-height: 150px;
+  max-height: 46vh;
+  padding: 6px 3px 8px;
+  overflow-y: auto;
+  align-content: start;
+}
+
+.shortcut-editor-list.sorting {
+  cursor: grabbing;
+}
+
+.shortcut-editor-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 54px;
+  padding: 8px 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: center;
+  cursor: pointer;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.shortcut-editor-item.dragging {
+  z-index: 2;
+  opacity: 0.58;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.2);
+  touch-action: none;
+}
+
+.shortcut-editor-item.drag-target {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.shortcut-editor-name {
+  overflow-wrap: anywhere;
+}
+
+.shortcut-editor-x {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: #64748b;
+  color: #ffffff;
+  pointer-events: none;
+}
+
+.shortcut-editor-empty {
+  grid-column: 1 / -1;
+}
+
+.shortcut-add-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.shortcut-add-row .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.shortcut-add-btn {
+  flex: 0 0 auto;
+  width: 42px;
+  height: 42px;
+  border: 1px solid var(--line);
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.shortcut-editor-actions {
+  margin-top: 10px;
 }
 
 .segmented {
@@ -1852,21 +2028,46 @@ summary {
 .expense-summary-row {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
   padding: 9px 0;
   border-top: 1px dashed var(--line);
   min-width: 0;
-  overflow: hidden;
+}
+
+.expense-summary-scroll {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.expense-summary-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.expense-summary-scroll > * {
+  flex: 0 0 auto;
 }
 
 .expense-subname {
-  flex: 0 1 52px;
-  max-width: 52px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   font-weight: 700;
   font-size: 12px;
+}
+
+.expense-subicon {
+  display: inline-flex;
+  flex: 0 0 auto;
 }
 
 .mini-avatar-stack {
@@ -1893,20 +2094,21 @@ summary {
 }
 
 .expense-per-person,
-.expense-payer {
+.expense-payer,
+.expense-participation {
   color: var(--muted);
   font-size: 12px;
   white-space: nowrap;
 }
 
 .expense-payer {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: auto;
 }
 
 .expense-total {
-  margin-left: auto;
+  flex: 0 0 auto;
+  padding-left: 8px;
+  background: var(--surface);
   font-weight: 700;
   font-size: 13px;
   white-space: nowrap;
@@ -2287,6 +2489,21 @@ summary {
 
 .confirm-actions {
   margin-top: 0;
+}
+
+@media (max-width: 350px) {
+  .category-grid {
+    gap: 2px;
+  }
+
+  .category-option-icon {
+    width: 34px;
+    height: 34px;
+  }
+
+  .category-option-label {
+    font-size: 11px;
+  }
 }
 
 @media (min-width: 600px) {
