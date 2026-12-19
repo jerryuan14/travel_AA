@@ -9,7 +9,7 @@ const BACKUP_FORMAT = "travel-aa-backup";
 const BACKUP_VERSION = 2;
 const IMAGE_EXPORT_WIDTH = 1080;
 const IMAGE_EXPORT_MAX_HEIGHT = 2400;
-const CORE_WASM_URL = "./core.wasm?v=17";
+const CORE_WASM_URL = "./core.wasm?v=18";
 
 const CATEGORIES = [
   { id: "play", name: "游玩", color: "#0f766e", icon: "mountain", presets: ["景点", "乐园", "演唱会", "展会", "KTV", "电影", "桌游", "电玩", "手工", "团建", "运动"], subPresets: ["门票", "观光车", "索道", "景区项目", "旅拍", "导览", "装备租赁", "停车"] },
@@ -1437,7 +1437,7 @@ function renderExportInfoModal() {
             <li>确认预览后，选择“更新已有旅行”或“作为新旅行导入”。只有导入旧版多旅行备份时才会出现“替换当前数据”，它会清除本机其他旅行，请谨慎选择。</li>
           </ol>
           <h3>注意</h3>
-          <p>每次导出都是当时内容的快照。之后的修改不会自动同步；记账人更新内容后，需要重新导出并让对方再次导入。</p>
+          <p>每次导出只包含当时已经记录的内容。之后的修改不会自动同步；记账人更新内容后，需要重新导出并让对方再次导入。</p>
         </div>
         <button class="btn primary block" data-action="close-export-info">确定</button>
       </div>
@@ -1494,7 +1494,7 @@ function renderExportFormatOptions(trip) {
           <span class="export-format-icon">${icon("text", 22)}</span>
           <span class="export-format-copy">
             <strong>文字</strong>
-            <span>适合复制到聊天，包含完整账单和两人账目</span>
+            <span>适合复制到聊天，包含结算总览和明细</span>
           </span>
         </button>
       </div>
@@ -1638,7 +1638,7 @@ function renderTextExportModal(modal) {
         <div class="modal-divider"></div>
         <div class="export-preview-trip">${escapeHtml(trip.name)}</div>
         <pre class="export-text-preview">${escapeHtml(modal.text)}</pre>
-        <p class="data-page-note export-preview-note">文字包含完整行程、账单和结算明细，可以复制到聊天中。</p>
+        <p class="data-page-note export-preview-note">文字只包含结算总览和明细，可以复制到聊天中。</p>
         <div class="row confirm-actions">
           <button class="btn ghost grow" data-action="close-export-modal">关闭</button>
           <button class="btn primary grow" data-action="copy-export-text">复制文字</button>
@@ -2150,14 +2150,6 @@ function tripModeLabel(mode) {
   return mode === "record" ? "记账模式" : "计划模式";
 }
 
-function memberNamesForIds(trip, memberIds) {
-  const selected = new Set(memberIds || []);
-  const names = trip.members
-    .filter((member) => selected.has(member.id))
-    .map((member) => member.name);
-  return names.length ? names.join("、") : "未选择";
-}
-
 function expenseTitleForExport(item, expense = null) {
   const category = categoryById(item.categoryId);
   const base = item.title || category.name;
@@ -2167,37 +2159,10 @@ function expenseTitleForExport(item, expense = null) {
   return base;
 }
 
-function expenseSplitTextForExport(trip, expense) {
-  const shares = expenseSharesFor(trip, expense);
-  if (expenseSplitMode(expense) === "equal") {
-    return `均摊（${memberNamesForIds(trip, expense.participantIds)}，${fmtYuan(expensePerPerson(expense))}元/人）`;
-  }
-  if (expenseCustomInputMode(expense) === "ratio") {
-    const ratios = expenseRatios(expense);
-    const selected = trip.members.filter((member) => (expense.participantIds || []).includes(member.id));
-    const ratioText = selected
-      .map((member) => `${member.name} ${Math.max(0, Math.round(Number(ratios[member.id]) || 0))}`)
-      .join("、") || "未选择";
-    const shareText = selected
-      .map((member) => {
-        const index = trip.members.findIndex((candidate) => candidate.id === member.id);
-        return `${member.name} ${fmtYuan(index >= 0 ? shares[index] || 0 : 0)}元`;
-      })
-      .join("、") || "无";
-    return `按比例（${ratioText}；承担：${shareText}）`;
-  }
-  const shareText = trip.members
-    .map((member, index) => ({ member, cents: shares[index] || 0 }))
-    .filter((entry) => entry.cents > 0)
-    .map((entry) => `${entry.member.name} ${fmtYuan(entry.cents)}元`)
-    .join("、") || "无";
-  return `自定义金额（${shareText}）`;
-}
-
 function buildPairwiseExportLines(trip, indexA, indexB, pairwise) {
   const memberA = trip.members[indexA];
   const memberB = trip.members[indexB];
-  const lines = [];
+  const billLines = [];
   for (const item of trip.items) {
     for (const expense of item.expenses) {
       if (expense.status !== "paid") {
@@ -2212,11 +2177,8 @@ function buildPairwiseExportLines(trip, indexA, indexB, pairwise) {
       if ((shares[otherIndex] || 0) <= 0) {
         continue;
       }
-      const shareText = expenseSplitMode(expense) === "equal"
-        ? `${fmtYuan(expensePerPerson(expense))}元/人`
-        : `${trip.members[otherIndex].name}承担 ${fmtYuan(shares[otherIndex])}元`;
-      lines.push(
-        `    账单：${expenseTitleForExport(item, expense)}｜${trip.members[payerIndex].name}付款｜${shareText}`
+      billLines.push(
+        `${expenseTitleForExport(item, expense)}｜${trip.members[payerIndex].name}付款｜${trip.members[otherIndex].name}应承担${fmtYuan(shares[otherIndex])}元`
       );
     }
   }
@@ -2226,10 +2188,7 @@ function buildPairwiseExportLines(trip, indexA, indexB, pairwise) {
       (transfer.fromId === memberB.id && transfer.toId === memberA.id)
     )
     .map((transfer) => {
-      const timeText = transfer.completedAt
-        ? formatTransferTime(transfer.completedAt)
-        : "未填写时间";
-      return `    转账：${memberName(trip, transfer.fromId)} → ${memberName(trip, transfer.toId)} ${fmtYuan(transfer.amountCents)}元 · ${timeText}`;
+      return `${memberName(trip, transfer.fromId)}向${memberName(trip, transfer.toId)}转账${fmtYuan(transfer.amountCents)}元`;
     });
   const entry = pairwise.find((summary) =>
     (summary.memberA === indexA && summary.memberB === indexB) ||
@@ -2246,99 +2205,35 @@ function buildPairwiseExportLines(trip, indexA, indexB, pairwise) {
       owesB = entry.aRemainingOwesB;
     }
   }
-  if (lines.length === 0 && transferLines.length === 0 && owesA === 0 && owesB === 0) {
+  if (billLines.length === 0 && transferLines.length === 0 && owesA === 0 && owesB === 0) {
     return [];
   }
-  const result = [`  ${memberA.name} 与 ${memberB.name}`];
+  const result = [`${memberA.name}与${memberB.name}`];
   if (owesA > 0) {
-    result.push(`    待结：${memberA.name} 向 ${memberB.name} 支付 ${fmtYuan(owesA)}元`);
+    result.push(`待结：${memberA.name}向${memberB.name}支付${fmtYuan(owesA)}元`);
   } else if (owesB > 0) {
-    result.push(`    待结：${memberB.name} 向 ${memberA.name} 支付 ${fmtYuan(owesB)}元`);
+    result.push(`待结：${memberB.name}向${memberA.name}支付${fmtYuan(owesB)}元`);
   } else {
-    result.push("    待结：双方已结清");
+    result.push("待结：已结清");
   }
-  result.push(...lines, ...transferLines);
+  if (billLines.length > 0) {
+    result.push("账单：");
+    billLines.forEach((line, index) => {
+      result.push(`  ${index + 1}. ${line}`);
+    });
+  }
+  if (transferLines.length > 0) {
+    result.push("转账：");
+    transferLines.forEach((line, index) => {
+      result.push(`  ${index + 1}. ${line}`);
+    });
+  }
   return result;
 }
 
 function buildTripTextExport(trip, exportedAt = new Date()) {
   const lines = [];
-  lines.push(trip.name);
-  lines.push(`${formatDate(trip.startDate)} - ${formatDate(trip.endDate)} · ${trip.members.length}人 · ${tripModeLabel(trip.mode)}`);
-  lines.push(`成员：${trip.members.map((member) => member.name).join("、") || "未添加"}`);
-  lines.push(`导出时间：${formatExportTime(exportedAt)}`);
-  lines.push("");
-  lines.push("【行程安排】");
-
-  const dates = dayDates(trip);
-  dates.forEach((date, dayIndex) => {
-    lines.push(formatDay(date, dayIndex));
-    const items = orderItemsForDay(trip, dayIndex);
-    if (items.length === 0) {
-      lines.push("  暂无行程");
-      return;
-    }
-    for (const item of items) {
-      const category = categoryById(item.categoryId);
-      const interval = itemTimeInterval(item);
-      const timeText = !interval
-        ? "时间未定"
-        : interval.start === interval.end
-          ? interval.start
-          : `${interval.start}-${interval.end}`;
-      lines.push(`  ${timeText}  ${item.title || category.name}（${category.name}）`);
-      if (category.id === "play") {
-        const subNames = (item.expenses || [])
-          .map((expense) => expense.subName?.trim())
-          .filter(Boolean);
-        if (subNames.length > 0) {
-          lines.push(`    子项目：${subNames.join("、")}`);
-        }
-      }
-      if (item.note?.trim()) {
-        const noteText = item.note.trim().replace(/\r?\n/g, "\n    ");
-        lines.push(`    备注：${noteText}`);
-      }
-      if ((item.noteImageIds || []).length > 0) {
-        lines.push(`    备注图片：${item.noteImageIds.length} 张`);
-      }
-    }
-  });
-
-  lines.push("");
-  lines.push("【费用明细】");
-  let expenseNumber = 0;
-  dates.forEach((date, dayIndex) => {
-    const items = orderItemsForDay(trip, dayIndex);
-    for (const item of items) {
-      const category = categoryById(item.categoryId);
-      for (const expense of item.expenses) {
-        expenseNumber++;
-        const statusText = expense.status === "paid" ? "已支付" : "未支付";
-        const amountText = expensePriceText(expense, expense.status, true);
-        const payerText = expense.payerId ? memberName(trip, expense.payerId) : "未指定";
-        lines.push(
-          `${expenseNumber}. ${formatDay(date, dayIndex)}｜${expenseTitleForExport(item, expense)}（${category.name}）`
-        );
-        lines.push(`   金额：${amountText}`);
-        lines.push(`   状态：${statusText}｜付款成员：${payerText}`);
-        lines.push(`   分摊：${expenseSplitTextForExport(trip, expense)}`);
-        for (const detail of expense.details || []) {
-          const text = detail.text?.trim() || "无文字";
-          const imageText = (detail.imageIds || []).length > 0
-            ? `｜图片 ${detail.imageIds.length} 张`
-            : "";
-          lines.push(`   明细：${text}${imageText}`);
-        }
-      }
-    }
-  });
-  if (expenseNumber === 0) {
-    lines.push("  暂无费用项目");
-  }
-
-  lines.push("");
-  lines.push("【成员结算】");
+  lines.push("【结算总览】");
   const result = analyzeTripForSettlement(trip);
   const pairwise = getPairwiseSummary(trip);
   const paidCents = [];
@@ -2351,52 +2246,40 @@ function buildTripTextExport(trip, exportedAt = new Date()) {
   }
   lines.push(`已支付总额：${fmtYuan(Number(result.paidTotalCents))}元`);
   if (Number(result.paidTotalCents) <= 0) {
-    lines.push("  暂无已支付费用，尚未形成结算");
+    lines.push("暂无已支付费用，尚未形成结算");
   }
   trip.members.forEach((member, index) => {
     const remaining = remainingNetCents[index];
     const remainingText = remaining > 0
-      ? `待收 ${fmtYuan(remaining)}元`
+      ? `待收${fmtYuan(remaining)}元`
       : remaining < 0
-        ? `待付 ${fmtYuan(-remaining)}元`
+        ? `待付${fmtYuan(-remaining)}元`
         : "已结清";
     lines.push(
-      `${member.name}：总消费 ${fmtYuan(shouldPayCents[index])}元｜已支付 ${fmtYuan(paidCents[index])}元｜${remainingText}`
+      `${member.name}：总消费${fmtYuan(shouldPayCents[index])}元｜已支付${fmtYuan(paidCents[index])}元｜${remainingText}`
     );
   });
 
   lines.push("");
-  lines.push("【两人账目】");
+  lines.push("【明细】");
   let pairCount = 0;
   for (let first = 0; first < trip.members.length; first++) {
     for (let second = first + 1; second < trip.members.length; second++) {
       const pairLines = buildPairwiseExportLines(trip, first, second, pairwise);
       if (pairLines.length > 0) {
+        if (pairCount > 0) {
+          lines.push("");
+        }
         pairCount++;
         lines.push(...pairLines);
       }
     }
   }
   if (pairCount === 0) {
-    lines.push("  暂无两人账目");
-  }
-
-  lines.push("");
-  lines.push("【已登记转账】");
-  if ((trip.completedTransfers || []).length === 0) {
-    lines.push("  暂无");
-  } else {
-    for (const transfer of trip.completedTransfers) {
-      const timeText = transfer.completedAt
-        ? formatTransferTime(transfer.completedAt)
-        : "未填写时间";
-      lines.push(
-        `  ${memberName(trip, transfer.fromId)} → ${memberName(trip, transfer.toId)} ${fmtYuan(transfer.amountCents)}元 · ${timeText}`
-      );
-    }
+    lines.push("暂无明细");
   }
   lines.push("");
-  lines.push(`由旅行AA生成 · 内容为 ${formatExportTime(exportedAt)} 的快照`);
+  lines.push(`（整理于${formatExportTime(exportedAt)}）`);
   return lines.join("\n");
 }
 
