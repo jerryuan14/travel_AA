@@ -9,7 +9,7 @@ const BACKUP_FORMAT = "travel-aa-backup";
 const BACKUP_VERSION = 2;
 const IMAGE_EXPORT_WIDTH = 1080;
 const IMAGE_EXPORT_MAX_HEIGHT = 2400;
-const CORE_WASM_URL = "./core.wasm?v=18";
+const CORE_WASM_URL = "./core.wasm?v=19";
 
 const CATEGORIES = [
   { id: "play", name: "游玩", color: "#0f766e", icon: "mountain", presets: ["景点", "乐园", "演唱会", "展会", "KTV", "电影", "桌游", "电玩", "手工", "团建", "运动"], subPresets: ["门票", "观光车", "索道", "景区项目", "旅拍", "导览", "装备租赁", "停车"] },
@@ -3197,14 +3197,15 @@ function renderModeInfoModal() {
     <div class="modal-backdrop" data-action="close-mode-info">
       <div class="modal-card mode-info-modal">
         <div class="modal-head">
-          <h2>旅行模式说明</h2>
+          <h2>模式说明</h2>
           <button class="icon-btn" data-action="close-mode-info" aria-label="关闭">${icon("x", 20)}</button>
         </div>
         <div class="modal-divider"></div>
         <div class="mode-description">
           <p><strong>计划模式：</strong>新建费用默认未支付，适合出行前规划。</p>
-          <p><strong>记账模式：</strong>新建费用默认已支付，仍可手动改为未支付，适合旅行中或结束后记账。</p>
-          <p>记账模式只能从计划模式单向进入，切换后不能返回计划模式。</p>
+          <p><strong>记账模式：</strong>新建费用默认已支付，适合旅行中或结束后记账。</p>
+          <p>模式可以相互切换，切换只影响之后新建费用的默认状态，不会改变已有费用。</p>
+          <p>计划模式和记账模式都可以手动更改每笔费用的支付状态。</p>
         </div>
         <button class="btn primary block" style="margin-top:12px" data-action="close-mode-info">确定</button>
       </div>
@@ -3304,8 +3305,8 @@ function renderTripForm() {
         </div>
         <div class="form-block">
           <div class="form-label-row">
-            <label class="form-label">旅行模式</label>
-            <button class="icon-btn info-btn" data-action="open-mode-info" aria-label="旅行模式说明" title="旅行模式说明">${icon("info", 18)}</button>
+            <label class="form-label">模式</label>
+            <button class="icon-btn info-btn" data-action="open-mode-info" aria-label="模式说明" title="模式说明">${icon("info", 18)}</button>
           </div>
           ${modeSelector}
         </div>
@@ -3620,13 +3621,17 @@ function renderItemForm(preserveScroll = false) {
         </div>
         <div class="form-block">
           <label class="form-label" for="item-note">备注</label>
-          <textarea class="textarea" id="item-note" maxlength="200" placeholder="预订信息、地址、提醒等">${escapeHtml(draft.note)}</textarea>
-          <div class="thumb-row" style="margin-top:8px">${noteImages}</div>
-          <button class="btn block" data-action="add-note-image">${icon("image", 17)} 添加图片</button>
+          <div class="note-composer">
+            <textarea class="textarea note-composer-input" id="item-note" maxlength="200" placeholder="预订信息、地址、提醒等">${escapeHtml(draft.note)}</textarea>
+            <div class="note-composer-footer">
+              <div class="thumb-row note-composer-thumbs">${noteImages}</div>
+              <button class="icon-btn note-add-image-btn" data-action="add-note-image" aria-label="添加备注图片" title="添加图片">${icon("image", 19)}</button>
+            </div>
+          </div>
           <input id="note-image-input" type="file" accept="image/*" hidden />
         </div>
         <button class="btn primary block" data-action="save-item">完成</button>
-        ${trip.items.some((item) => item.id === draft.id) ? `<button class="btn danger block" style="margin-top:10px" data-action="delete-item">${icon("trash", 17)} 删除这条行程</button>` : ""}
+        ${trip.items.some((item) => item.id === draft.id) ? `<button class="btn danger block" style="margin-top:10px" data-action="delete-item">${icon("trash", 17)} 删除行程</button>` : ""}
       </main>
       ${state.detailDeleteConfirm ? renderDetailDeleteModal() : ""}
       ${state.splitModeInfoOpen ? renderSplitModeInfoModal() : ""}
@@ -3897,7 +3902,8 @@ function renderExpenseEditor(trip, draft, expense, index, isPlay) {
       <input class="input grow" data-field="amount" data-expense="${index}" inputmode="decimal" value="${expense.amountCents ? (expense.amountCents / 100).toFixed(2) : ""}" placeholder="0.00" />
       <span class="muted">元</span>
     </div>`;
-  const details = (expense.details || []).map((detail) => `
+  const expenseDetails = expense.details || [];
+  const details = expenseDetails.map((detail) => `
     <div class="detail-row" data-detail-row="${detail.id}">
       <div class="detail-single-row">
         <input class="input detail-text-input" data-field="detail-text" data-expense="${index}" data-detail="${detail.id}" value="${escapeHtml(detail.text)}" placeholder="文字明细" />
@@ -3911,7 +3917,7 @@ function renderExpenseEditor(trip, draft, expense, index, isPlay) {
     <div class="expense-setting-section">
       <div class="expense-setting-label">明细</div>
       <div class="detail-list">${details}</div>
-      <button class="btn block" data-action="add-detail" data-expense="${index}">${icon("plus", 16)} 添加明细</button>
+      ${expenseDetails.length === 0 ? `<button class="btn block" data-action="add-detail" data-expense="${index}">${icon("plus", 16)} 添加明细</button>` : ""}
     </div>`;
   const deleteButton = showDeleteExpense
     ? `<button class="btn danger block expense-delete-btn" data-action="remove-expense" data-expense="${index}">${icon("trash", 17)} 删除子项目</button>`
@@ -4443,15 +4449,14 @@ function renderSettlement() {
               const title = category.id === "play" && expense.subName
                 ? `${item.title || category.name} ${expense.subName}`
                 : item.title || category.name;
-              const splitMode = expenseSplitMode(expense);
-              const shareText = splitMode === "equal"
-                ? `${fmtYuan(expensePerPerson(expense))}元/人`
-                : `我承担 ${fmtYuan(shares[memberIndex])}元`;
+              const currentMemberPays = payerIndex === memberIndex;
+              const amountCents = shares[currentMemberPays ? otherIndex : memberIndex] || 0;
+              const amountClass = currentMemberPays ? "positive" : "negative";
               bills.push(`
                 <div class="bill-table-row">
                   <span class="bill-name">${escapeHtml(title)}</span>
-                  <span class="bill-payer">${escapeHtml(memberName(trip, expense.payerId))}付款</span>
-                  <span class="bill-average">${escapeHtml(shareText)}</span>
+                  <span class="bill-payer">${escapeHtml(memberName(trip, expense.payerId))}</span>
+                  <span class="bill-amount ${amountClass}">${fmtYuan(amountCents)}元</span>
                 </div>`);
             }
           }
@@ -4464,7 +4469,7 @@ function renderSettlement() {
           )
           .map(({ transfer, index }) => {
             const timeText = transfer.completedAt ? ` · ${escapeHtml(formatTransferTime(transfer.completedAt))}` : "";
-            return `<div class="transfer-history-line">${escapeHtml(memberName(trip, transfer.fromId))} → ${escapeHtml(memberName(trip, transfer.toId))} ¥${fmtYuan(transfer.amountCents)}${timeText}<button class="btn ghost" data-action="undo-transfer" data-index="${index}">撤销</button></div>`;
+            return `<div class="transfer-history-line"><span class="transfer-history-copy">${escapeHtml(memberName(trip, transfer.fromId))} → ${escapeHtml(memberName(trip, transfer.toId))} ¥${fmtYuan(transfer.amountCents)}${timeText}</span><button class="btn ghost" data-action="undo-transfer" data-index="${index}">撤销</button></div>`;
           })
           .join("");
         return `
@@ -4478,8 +4483,20 @@ function renderSettlement() {
             </div>
             ${expanded ? `
               <div class="pair-detail-panel">
-                ${bills.length ? `<div class="bill-table">${bills.join("")}</div>` : `<div class="muted">暂无直接账单</div>`}
-                ${transferRows ? `<div class="transfer-history">${transferRows}</div>` : ""}
+                ${bills.length ? `
+                  <div class="bill-table" role="table" aria-label="双方账单明细">
+                    <div class="bill-table-head" role="row">
+                      <span role="columnheader">名称</span>
+                      <span role="columnheader">付款成员</span>
+                      <span class="bill-amount" role="columnheader">金额</span>
+                    </div>
+                    ${bills.join("")}
+                  </div>` : `<div class="muted">暂无直接账单</div>`}
+                ${transferRows ? `
+                  <div class="transfer-history">
+                    <div class="transfer-history-label">转账记录</div>
+                    ${transferRows}
+                  </div>` : ""}
               </div>` : ""}
           </div>`;
       })
@@ -4532,16 +4549,68 @@ function pairRemainingFor(trip, pairwise, fromId, toId) {
   return entry.memberA === fromIndex ? entry.aRemainingOwesB : entry.bRemainingOwesA;
 }
 
+function renderTransferMemberSelector(trip, selectedId, field, placeholder) {
+  const action = field === "from" ? "transfer-select-from" : "transfer-select-to";
+  if (trip.members.length <= 10) {
+    const chips = trip.members.map((member, memberIndex) => {
+      const active = selectedId === member.id;
+      return `
+        <button class="participant-chip ${active ? "active" : ""}" data-action="${action}" data-member="${member.id}">
+          <span class="avatar" style="width:22px;height:22px;font-size:11px;background:${memberColor(memberIndex)}">${escapeHtml(member.name.slice(0, 1))}</span>
+          ${escapeHtml(member.name)}
+        </button>`;
+    }).join("");
+    return `<div class="participant-row">${chips}</div>`;
+  }
+
+  const dropdown = state.memberDropdown;
+  const open = dropdown?.context === "transfer" && dropdown?.field === field;
+  const selectedIndex = trip.members.findIndex((member) => member.id === selectedId);
+  const selected = selectedIndex >= 0 ? trip.members[selectedIndex] : null;
+  const triggerContent = selected
+    ? `<span class="member-dropdown-selected">
+        <span class="avatar" style="width:24px;height:24px;font-size:11px;background:${memberColor(selectedIndex)}">${escapeHtml(selected.name.slice(0, 1))}</span>
+        <span>${escapeHtml(selected.name)}</span>
+      </span>`
+    : `<span class="member-dropdown-placeholder">${placeholder}</span>`;
+  const options = trip.members.map((member, memberIndex) => {
+    const active = selectedId === member.id;
+    return `
+      <button class="member-dropdown-option ${active ? "active" : ""}" data-action="${action}" data-member="${member.id}">
+        <span class="member-dropdown-option-main">
+          <span class="avatar" style="width:24px;height:24px;font-size:11px;background:${memberColor(memberIndex)}">${escapeHtml(member.name.slice(0, 1))}</span>
+          <span>${escapeHtml(member.name)}</span>
+        </span>
+        ${active ? icon("check", 16) : ""}
+      </button>`;
+  }).join("");
+  return `
+    <div class="member-dropdown transfer-member-dropdown">
+      <button class="input member-dropdown-trigger" data-action="toggle-transfer-member-dropdown" data-field="${field}" aria-expanded="${open ? "true" : "false"}">
+        ${triggerContent}
+        ${icon("chevron", 16)}
+      </button>
+      ${open ? `
+        <div class="member-dropdown-menu" data-dropdown-type="transfer-${field}">
+          <button class="member-dropdown-option ${!selectedId ? "active" : ""}" data-action="${action}" data-member="">
+            <span class="member-dropdown-option-main">
+              <span class="member-dropdown-placeholder-icon">${icon("users", 16)}</span>
+              <span>${placeholder}</span>
+            </span>
+            ${!selectedId ? icon("check", 16) : ""}
+          </button>
+          <div class="member-dropdown-divider"></div>
+          ${options}
+        </div>` : ""}
+    </div>`;
+}
+
 function renderTransferModal() {
   const trip = currentTrip();
   const modal = state.transferModal;
   if (!trip || !modal) {
     return "";
   }
-  const payerOptions = trip.members.map((member) => `
-    <button class="participant-chip ${modal.fromId === member.id ? "active" : ""}" data-action="transfer-select-from" data-member="${member.id}">${escapeHtml(memberName(trip, member.id))}</button>`).join("");
-  const payeeOptions = trip.members.map((member) => `
-    <button class="participant-chip ${modal.toId === member.id ? "active" : ""}" data-action="transfer-select-to" data-member="${member.id}">${escapeHtml(memberName(trip, member.id))}</button>`).join("");
   const pairAmount = modal.fromId && modal.toId ? pairRemainingFor(trip, modal.pairwise, modal.fromId, modal.toId) : 0;
   return `
     <div class="modal-backdrop" data-action="close-transfer-modal">
@@ -4552,12 +4621,12 @@ function renderTransferModal() {
         </div>
         <div class="modal-divider"></div>
         <div class="form-block">
-          <label class="form-label">付款成员</label>
-          <div class="participant-row">${payerOptions}</div>
+          <label class="form-label">转出成员</label>
+          ${renderTransferMemberSelector(trip, modal.fromId, "from", "请选择转出成员")}
         </div>
         <div class="form-block">
-          <label class="form-label">收款成员</label>
-          <div class="participant-row">${payeeOptions}</div>
+          <label class="form-label">转入成员</label>
+          ${renderTransferMemberSelector(trip, modal.toId, "to", "请选择转入成员")}
         </div>
         <div class="form-block">
           <label class="form-label">金额</label>
@@ -4688,8 +4757,9 @@ function renderModeModal() {
         <div class="modal-divider"></div>
         <div class="mode-description modal-mode-description">
           <p><strong>计划模式：</strong>新建费用默认未支付，适合出行前规划。</p>
-          <p><strong>记账模式：</strong>新建费用默认已支付，仍可手动选择未支付，适合旅行中或结束后记账。</p>
-          <p>切换后不能返回计划模式，请确认下面的未支付费用。</p>
+          <p><strong>记账模式：</strong>新建费用默认已支付，适合旅行中或结束后记账。</p>
+          <p>模式可以相互切换，切换只影响之后新建费用的默认状态，不会改变已有费用。</p>
+          <p>计划模式和记账模式都可以手动更改每笔费用的支付状态。</p>
         </div>
         ${blocks || `<div class="empty">没有未支付费用</div>`}
         <button class="btn primary block" data-action="confirm-mode-switch">进入记账模式</button>
@@ -5329,11 +5399,7 @@ function saveTransferModal() {
     ? pairAmount
     : parseYuan(document.getElementById("transfer-amount")?.value || "");
   if (amountCents <= 0) {
-    toast("当前两人没有可转金额");
-    return;
-  }
-  if (amountCents > pairAmount) {
-    toast("金额超过该两人的剩余待结");
+    toast(modal.amountMode === "all" ? "当前两人没有可转金额" : "请输入转账金额");
     return;
   }
   const transferTime = document.getElementById("transfer-time")?.value || "";
@@ -5349,6 +5415,7 @@ function saveTransferModal() {
     return;
   }
   state.transferModal = null;
+  state.memberDropdown = null;
   renderSettlement();
 }
 
@@ -5371,16 +5438,6 @@ function saveTransfer() {
   }
   if (amountCents <= 0) {
     toast("请输入转账金额");
-    return;
-  }
-
-  const result = analyzeTripForSettlement(trip);
-  const fromIndex = trip.members.findIndex((member) => member.id === fromId);
-  const toIndex = trip.members.findIndex((member) => member.id === toId);
-  const fromRemaining = Number(result.remainingNetCents[fromIndex]);
-  const toRemaining = Number(result.remainingNetCents[toIndex]);
-  if (amountCents > Math.min(Math.max(0, -fromRemaining), Math.max(0, toRemaining))) {
-    toast("金额超过剩余待结范围");
     return;
   }
 
@@ -5644,7 +5701,15 @@ $app.addEventListener("click", (event) => {
     render();
   } else if (action === "change-mode") {
     if (trip?.mode === "record") {
-      toast("当前已是记账模式");
+      const previousMode = trip.mode;
+      trip.mode = "plan";
+      if (!saveState()) {
+        trip.mode = previousMode;
+        return;
+      }
+      state.modeModal = null;
+      render();
+      toast("已切换到计划模式");
     } else if (trip) {
       const entries = [];
       const draft = {};
@@ -5785,7 +5850,7 @@ $app.addEventListener("click", (event) => {
     if (trip && itemId) {
       openConfirmDialog({
         title: "删除行程",
-        message: "确定删除这条行程吗？关联的费用和图片也会一并删除。",
+        message: "确定删除行程吗？",
         confirmLabel: "删除",
         onConfirm: () => {
           const removedIndex = trip.items.findIndex((item) => item.id === itemId);
@@ -5998,7 +6063,7 @@ $app.addEventListener("click", (event) => {
     renderItemForm(true);
   } else if (action === "add-detail") {
     const expense = state.draft?.expenses[Number(target.dataset.expense)];
-    if (expense) {
+    if (expense && !(expense.details || []).length) {
       expense.details = expense.details || [];
       expense.details.push(newDetail());
       renderItemForm(true);
@@ -6044,6 +6109,7 @@ $app.addEventListener("click", (event) => {
       renderItemForm(true);
     }
   } else if (action === "new-transfer") {
+    state.memberDropdown = null;
     state.transferModal = {
       fromId: null,
       toId: null,
@@ -6055,6 +6121,7 @@ $app.addEventListener("click", (event) => {
     state.view = "settlement";
     renderSettlement();
   } else if (action === "pair-transfer") {
+    state.memberDropdown = null;
     state.transferModal = {
       fromId: target.dataset.from,
       toId: target.dataset.to,
@@ -6075,14 +6142,25 @@ $app.addEventListener("click", (event) => {
       ? null
       : target.dataset.member;
     renderSettlement();
+  } else if (action === "toggle-transfer-member-dropdown") {
+    if (!state.transferModal) {
+      return;
+    }
+    const field = target.dataset.field === "to" ? "to" : "from";
+    const same = state.memberDropdown?.context === "transfer" &&
+      state.memberDropdown?.field === field;
+    state.memberDropdown = same ? null : { context: "transfer", field };
+    renderSettlement();
   } else if (action === "transfer-select-from") {
     if (state.transferModal) {
-      state.transferModal.fromId = target.dataset.member;
+      state.transferModal.fromId = target.dataset.member || null;
+      state.memberDropdown = null;
       renderSettlement();
     }
   } else if (action === "transfer-select-to") {
     if (state.transferModal) {
-      state.transferModal.toId = target.dataset.member;
+      state.transferModal.toId = target.dataset.member || null;
+      state.memberDropdown = null;
       renderSettlement();
     }
   } else if (action === "transfer-amount-mode") {
@@ -6098,6 +6176,7 @@ $app.addEventListener("click", (event) => {
       return;
     }
     state.transferModal = null;
+    state.memberDropdown = null;
     renderSettlement();
   } else if (action === "cancel-transfer") {
     state.transferDraft = null;
@@ -6194,6 +6273,12 @@ $app.addEventListener("change", (event) => {
       modal.generationId = uid();
       prepareBackupExport(modal.generationId, state.exportIncludeImages);
     }
+    return;
+  }
+  if (state.transferModal && event.target.id === "transfer-time") {
+    state.transferModal.completedAt = event.target.value
+      ? fromDatetimeLocal(event.target.value)
+      : null;
     return;
   }
   if (state.view === "tripForm") {
@@ -6354,6 +6439,9 @@ $app.addEventListener("input", (event) => {
   }
   if (state.timePicker && event.target.id === "time-manual") {
     state.timePicker.manual = event.target.value;
+  }
+  if (state.transferModal && event.target.id === "transfer-amount") {
+    state.transferModal.amount = event.target.value;
   }
   if (state.view === "tripForm") {
     syncTripFormFromDom();
