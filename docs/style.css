@@ -147,6 +147,10 @@ button {
   color: var(--muted);
 }
 
+.trip-hero .trip-date {
+  transform: translateY(4px);
+}
+
 .trip-actions {
   display: flex;
   align-items: center;
@@ -1249,10 +1253,19 @@ button {
   cursor: pointer;
 }
 
+.member-avatar-stack .avatar {
+  position: relative;
+}
+
+.member-avatar-stack .avatar + .avatar {
+  margin-left: calc(var(--avatar-step, 26px) - 34px);
+}
+
 .quick-settle {
   min-height: 34px;
   padding: 6px 10px;
   font-size: 13px;
+  transform: translateY(4px);
 }
 
 .timeline-grid {
@@ -1265,7 +1278,7 @@ button {
 
 .timeline-row {
   display: grid;
-  grid-template-columns: 62px 18px minmax(0, 1fr);
+  grid-template-columns: var(--timeline-gutter, 62px) 18px minmax(0, 1fr);
   column-gap: 8px;
   align-items: stretch;
 }
@@ -1291,15 +1304,19 @@ button {
 
 .time-gutter .start-time {
   display: block;
-  width: 80%;
-  margin: 0 auto;
+  width: auto;
+  margin: 0;
+  position: relative;
+  left: var(--time-center-shift, 0px);
   text-align: center;
 }
 
 .time-gutter .end-time {
   display: block;
-  width: 80%;
-  margin: 0 auto;
+  width: auto;
+  margin: 0;
+  position: relative;
+  left: var(--time-center-shift, 0px);
   text-align: center;
 }
 
@@ -1307,7 +1324,7 @@ button {
   position: absolute;
   top: 25px;
   bottom: 25px;
-  left: 50%;
+  left: calc(50% + var(--time-center-shift, 0px));
   width: 2px;
   transform: translateX(-50%);
   pointer-events: none;

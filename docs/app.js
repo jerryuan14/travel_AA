@@ -9,7 +9,7 @@ const BACKUP_FORMAT = "travel-aa-backup";
 const BACKUP_VERSION = 2;
 const IMAGE_EXPORT_WIDTH = 1080;
 const IMAGE_EXPORT_MAX_HEIGHT = 2400;
-const CORE_WASM_URL = "./core.wasm?v=19";
+const CORE_WASM_URL = "./core.wasm?v=20";
 
 const CATEGORIES = [
   { id: "play", name: "游玩", color: "#0f766e", icon: "mountain", presets: ["景点", "乐园", "演唱会", "展会", "KTV", "电影", "桌游", "电玩", "手工", "团建", "运动"], subPresets: ["门票", "观光车", "索道", "景区项目", "旅拍", "导览", "装备租赁", "停车"] },
@@ -3330,6 +3330,57 @@ function renderTripForm() {
   }
 }
 
+function layoutTimelineGeometry() {
+  const grid = document.querySelector(".timeline-grid");
+  const row = grid?.querySelector(".timeline-row");
+  const gutter = row?.querySelector(".time-gutter");
+  if (!grid || !row || !gutter) {
+    return;
+  }
+  const gutterStyle = getComputedStyle(gutter);
+  const canvas = document.createElement("canvas");
+  const context = canvas.getContext("2d");
+  context.font = `${gutterStyle.fontWeight} ${gutterStyle.fontSize} ${gutterStyle.fontFamily}`;
+  const digitWidth = context.measureText("0").width;
+  const fullTimeWidth = context.measureText("00:00").width;
+  const appShell = grid.closest(".app-shell");
+  const gridRect = grid.getBoundingClientRect();
+  const shellRect = appShell?.getBoundingClientRect();
+  const pageLeft = gridRect.left - (shellRect?.left || 0);
+  const rowStyle = getComputedStyle(row);
+  const parsedGap = parseFloat(rowStyle.columnGap);
+  const gap = Number.isFinite(parsedGap) ? parsedGap : 8;
+  const rail = row.querySelector(".timeline-rail")?.getBoundingClientRect().width || 18;
+  const desiredLinePosition = fullTimeWidth + digitWidth * 2.5;
+  const gutterWidth = desiredLinePosition - pageLeft - gap - rail / 2;
+  const timeCenterShift = (gap + rail / 2 - pageLeft) / 2;
+  grid.style.setProperty("--timeline-gutter", `${Math.max(0, gutterWidth).toFixed(2)}px`);
+  grid.style.setProperty("--time-center-shift", `${timeCenterShift.toFixed(2)}px`);
+}
+
+function layoutMemberAvatarStack() {
+  const stack = document.querySelector(".member-avatar-stack");
+  const quickSettle = document.querySelector(".quick-settle");
+  const avatars = stack ? [...stack.querySelectorAll(".avatar")] : [];
+  if (!stack || avatars.length === 0) {
+    return;
+  }
+  const avatarSize = avatars[0].getBoundingClientRect().width || 34;
+  const quickWidth = quickSettle?.getBoundingClientRect().width || 96;
+  const maxWidth = quickWidth + 24;
+  const count = avatars.length;
+  const step = count > 1
+    ? Math.min(26, Math.max(0, (maxWidth - avatarSize) / (count - 1)))
+    : 26;
+  stack.style.maxWidth = `${maxWidth.toFixed(2)}px`;
+  stack.style.setProperty("--avatar-step", `${step.toFixed(2)}px`);
+}
+
+function layoutTripPageGeometry() {
+  layoutMemberAvatarStack();
+  layoutTimelineGeometry();
+}
+
 function renderTrip(preserveScroll = false) {
   const scrollY = window.scrollY;
   const trip = currentTrip();
@@ -3368,7 +3419,7 @@ function renderTrip(preserveScroll = false) {
           </div>
           <div class="trip-hero-right">
             <button class="member-avatar-stack" data-action="open-members" aria-label="成员管理">
-              ${trip.members.map((member, index) => `<span class="avatar" style="background:${memberColor(index)}">${escapeHtml(member.name.slice(0, 1))}</span>`).join("")}
+              ${trip.members.map((member, index) => `<span class="avatar" style="background:${memberColor(index)};z-index:${trip.members.length - index}">${escapeHtml(member.name.slice(0, 1))}</span>`).join("")}
             </button>
             <button class="btn primary quick-settle" data-action="open-settlement">${icon("wallet", 16)} 快速算账</button>
           </div>
@@ -3391,6 +3442,7 @@ function renderTrip(preserveScroll = false) {
     dayTabsElement.scrollLeft = state.dayTabsScrollLeft;
     dayTabsElement.style.scrollBehavior = "";
   }
+  layoutTripPageGeometry();
   if (state.centerActiveDay) {
     state.centerActiveDay = false;
     requestAnimationFrame(() => scrollActiveDayIntoView(true));
@@ -4426,7 +4478,14 @@ function renderSettlement() {
           }
         }
         if (!lineText) {
-          return "";
+          const hasDirectTransfer = trip.completedTransfers.some((transfer) =>
+            (transfer.fromId === member.id && transfer.toId === other.id) ||
+            (transfer.fromId === other.id && transfer.toId === member.id)
+          );
+          if (!pairHasDirectBill(trip, memberIndex, otherIndex) && !hasDirectTransfer) {
+            return "";
+          }
+          lineText = `<span class="positive">与${escapeHtml(other.name)}已结清</span>`;
         }
         const expanded = state.expandedSettlementPairKey === pairKey;
         const bills = [];
@@ -4530,10 +4589,32 @@ function renderSettlement() {
           ${memberRows}
           ${settled ? `<div class="empty">已结清</div>` : ""}
         </div>
-        <button class="btn primary block" data-action="new-transfer">${icon("plus", 17)} 添加转账</button>
+        ${trip.members.length > 1 ? `<button class="btn primary block" data-action="new-transfer">${icon("plus", 17)} 添加转账</button>` : ""}
       </main>
       ${state.transferModal ? renderTransferModal() : ""}
     </div>`;
+}
+
+function pairHasDirectBill(trip, memberIndex, otherIndex) {
+  for (const item of trip.items) {
+    for (const expense of item.expenses) {
+      if (expense.status !== "paid") {
+        continue;
+      }
+      const payerIndex = trip.members.findIndex((member) => member.id === expense.payerId);
+      if (payerIndex !== memberIndex && payerIndex !== otherIndex) {
+        continue;
+      }
+      const shares = expenseSharesFor(trip, expense);
+      if (payerIndex === memberIndex && (shares[otherIndex] || 0) > 0) {
+        return true;
+      }
+      if (payerIndex === otherIndex && (shares[memberIndex] || 0) > 0) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 function pairRemainingFor(trip, pairwise, fromId, toId) {
@@ -7024,5 +7105,19 @@ window.addEventListener("pagehide", () => {
     persistDraftSnapshot();
   }
 });
+
+window.addEventListener("resize", () => {
+  if (state.view === "trip") {
+    layoutTripPageGeometry();
+  }
+});
+
+if (document.fonts?.ready) {
+  document.fonts.ready.then(() => {
+    if (state.view === "trip") {
+      layoutTripPageGeometry();
+    }
+  });
+}
 
 init();
