@@ -1,7 +1,12 @@
 "use strict";
 
 const STORAGE_KEY = "travel_aa_state_v1";
-const CORE_WASM_URL = "./core.wasm?v=15";
+const STORAGE_BACKUP_KEY = "travel_aa_state_backup_v1";
+const STORAGE_CORRUPT_KEY = "travel_aa_state_corrupt_v1";
+const DRAFT_KEY = "travel_aa_draft_v1";
+const CURRENT_SCHEMA_VERSION = 2;
+const BACKUP_FORMAT = "travel-aa-backup";
+const CORE_WASM_URL = "./core.wasm?v=16";
 
 const CATEGORIES = [
   { id: "play", name: "游玩", color: "#0f766e", icon: "mountain", presets: ["景点", "乐园", "演唱会", "展会", "KTV", "电影", "桌游", "电玩", "手工", "团建", "运动"], subPresets: ["门票", "观光车", "索道", "景区项目", "旅拍", "导览", "装备租赁", "停车"] },
@@ -33,7 +38,9 @@ const ICONS = {
   image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-4-4-8 8"/>',
   grip: '<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>',
   info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
-  split: '<path d="M16 3h5v5"/><path d="M8 3H3v5"/><path d="M12 22v-8.3a4 4 0 0 0-1.2-2.9L3 3"/><path d="m15 9 6-6"/>'
+  split: '<path d="M16 3h5v5"/><path d="M8 3H3v5"/><path d="M12 22v-8.3a4 4 0 0 0-1.2-2.9L3 3"/><path d="m15 9 6-6"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
+  upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 8 5-5 5 5"/><path d="M12 3v12"/>'
 };
 
 const state = {
@@ -59,6 +66,10 @@ const state = {
   memberDropdown: null,
   dropdownScrollTop: 0,
   amountFlashExpenseId: null,
+  pendingDraft: null,
+  exportModal: false,
+  exportIncludeImages: true,
+  importPreview: null,
   detailDeleteConfirm: null,
   dayTabsScrollLeft: 0,
   centerActiveDay: false,
@@ -70,9 +81,15 @@ const state = {
 
 let core = null;
 let coreReady = false;
+let startupNotice = null;
+let pendingConfirm = null;
+let pendingUpdateWorker = null;
+let reloadingForUpdate = false;
+let draftPersistTimer = null;
 
 const $app = document.getElementById("app");
 const $toast = document.getElementById("toast");
+const $modalRoot = document.getElementById("global-modal-root");
 
 function icon(name, size = 20) {
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`;
@@ -91,82 +108,177 @@ function escapeHtml(value) {
     .replaceAll("'", "&#039;");
 }
 
-function loadState() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      state.trips = Array.isArray(parsed.trips) ? parsed.trips : [];
-      state.trips.forEach((trip) => {
-        trip.mode = trip.mode === "record" ? "record" : "plan";
-        trip.completedTransfers = Array.isArray(trip.completedTransfers) ? trip.completedTransfers : [];
-        const members = Array.isArray(trip.members) ? trip.members : [];
-        (trip.items || []).forEach((item) => {
-          item.anchorBeforeId = item.anchorBeforeId || null;
-          item.anchorAfterId = item.anchorAfterId || null;
-          item.gapLocked = Boolean(item.gapLocked);
-          item.gapStartTime = item.gapStartTime || null;
-          item.gapEndTime = item.gapEndTime || null;
-          (item.expenses || []).forEach((expense) => {
-            if (!expense.fixedShares || typeof expense.fixedShares !== "object") {
-              expense.fixedShares = {};
+function normalizeTripsData(rawTrips) {
+  const trips = Array.isArray(rawTrips)
+    ? JSON.parse(JSON.stringify(rawTrips))
+    : [];
+  trips.forEach((trip) => {
+    if (!trip || typeof trip !== "object") {
+      return;
+    }
+    trip.id = trip.id || uid();
+    trip.mode = trip.mode === "record" ? "record" : "plan";
+    trip.members = Array.isArray(trip.members) ? trip.members : [];
+    trip.items = Array.isArray(trip.items) ? trip.items : [];
+    trip.completedTransfers = Array.isArray(trip.completedTransfers) ? trip.completedTransfers : [];
+    const members = trip.members;
+    trip.items.forEach((item) => {
+      if (!item || typeof item !== "object") {
+        return;
+      }
+      item.id = item.id || uid();
+      item.noteImageIds = Array.isArray(item.noteImageIds) ? item.noteImageIds : [];
+      item.expenses = Array.isArray(item.expenses) ? item.expenses : [];
+      item.anchorBeforeId = item.anchorBeforeId || null;
+      item.anchorAfterId = item.anchorAfterId || null;
+      item.gapLocked = Boolean(item.gapLocked);
+      item.gapStartTime = item.gapStartTime || null;
+      item.gapEndTime = item.gapEndTime || null;
+      item.expenses.forEach((expense) => {
+        if (!expense || typeof expense !== "object") {
+          return;
+        }
+        expense.id = expense.id || uid();
+        if (!expense.fixedShares || typeof expense.fixedShares !== "object") {
+          expense.fixedShares = {};
+        }
+        if (!expense.ratios || typeof expense.ratios !== "object") {
+          expense.ratios = {};
+        }
+        if (!Array.isArray(expense.participantIds)) {
+          expense.participantIds = [];
+        }
+        if (expense.splitMode === "separate") {
+          const fixedTotal = expenseFixedTotalCents(expense);
+          const positiveIds = members
+            .filter((member) => Math.max(0, Number(expense.fixedShares[member.id]) || 0) > 0)
+            .map((member) => member.id);
+          expense.splitMode = "custom";
+          expense.customInputMode = "amount";
+          expense.amountCents = fixedTotal;
+          if (positiveIds.length > 0) {
+            expense.participantIds = positiveIds;
+          }
+        } else if (expense.splitMode === "mixed") {
+          const participantSet = new Set(expense.participantIds);
+          for (const member of members) {
+            if (Math.max(0, Number(expense.fixedShares[member.id]) || 0) > 0) {
+              participantSet.add(member.id);
             }
-            if (!expense.ratios || typeof expense.ratios !== "object") {
-              expense.ratios = {};
-            }
-            if (!Array.isArray(expense.participantIds)) {
-              expense.participantIds = [];
-            }
-            if (expense.splitMode === "separate") {
-              const fixedTotal = expenseFixedTotalCents(expense);
-              const positiveIds = members
-                .filter((member) => Math.max(0, Number(expense.fixedShares[member.id]) || 0) > 0)
-                .map((member) => member.id);
-              expense.splitMode = "custom";
-              expense.customInputMode = "amount";
-              expense.amountCents = fixedTotal;
-              if (positiveIds.length > 0) {
-                expense.participantIds = positiveIds;
-              }
-            } else if (expense.splitMode === "mixed") {
-              const participantSet = new Set(expense.participantIds);
-              for (const member of members) {
-                if (Math.max(0, Number(expense.fixedShares[member.id]) || 0) > 0) {
-                  participantSet.add(member.id);
-                }
-              }
-              if (members.length > 0) {
-                expense.participantIds = members
-                  .filter((member) => participantSet.has(member.id))
-                  .map((member) => member.id);
-              }
-              expense.splitMode = "custom";
-              expense.customInputMode = "amount";
-            } else if (expense.splitMode === "custom") {
-              if (expense.customInputMode !== "ratio") {
-                expense.customInputMode = "amount";
-              }
-            } else {
-              expense.splitMode = "equal";
-            }
-            if (expense.customInputMode !== "ratio") {
-              expense.customInputMode = "amount";
-            }
-            if (expense.amountMode !== "perPerson") {
-              expense.amountMode = "total";
-            }
-            expense.details = Array.isArray(expense.details) ? expense.details : [];
-          });
-        });
+          }
+          if (members.length > 0) {
+            expense.participantIds = members
+              .filter((member) => participantSet.has(member.id))
+              .map((member) => member.id);
+          }
+          expense.splitMode = "custom";
+          expense.customInputMode = "amount";
+        } else if (expense.splitMode === "custom") {
+          if (expense.customInputMode !== "ratio") {
+            expense.customInputMode = "amount";
+          }
+        } else {
+          expense.splitMode = "equal";
+        }
+        if (expense.customInputMode !== "ratio") {
+          expense.customInputMode = "amount";
+        }
+        if (expense.amountMode !== "perPerson") {
+          expense.amountMode = "total";
+        }
+        expense.details = Array.isArray(expense.details) ? expense.details : [];
       });
+    });
+  });
+  return trips.filter((trip) => trip && typeof trip === "object");
+}
+
+function parseStoredState(raw) {
+  if (!raw) {
+    return null;
+  }
+  const parsed = JSON.parse(raw);
+  if (!parsed || !Array.isArray(parsed.trips)) {
+    throw new Error("Invalid stored state");
+  }
+  return {
+    version: Number(parsed.version) || 1,
+    trips: normalizeTripsData(parsed.trips)
+  };
+}
+
+function loadState() {
+  let raw = null;
+  try {
+    raw = localStorage.getItem(STORAGE_KEY);
+  } catch (error) {
+    console.warn("Failed to read saved state", error);
+  }
+  if (raw) {
+    try {
+      const parsed = parseStoredState(raw);
+      state.trips = parsed.trips;
+      if (parsed.version < CURRENT_SCHEMA_VERSION) {
+        startupNotice = "数据已自动升级到新版本";
+        return { needsSave: true, recovered: false };
+      }
+      return { needsSave: false, recovered: false };
+    } catch (error) {
+      console.warn("Failed to parse saved state", error);
+      try {
+        if (!localStorage.getItem(STORAGE_CORRUPT_KEY)) {
+          localStorage.setItem(STORAGE_CORRUPT_KEY, raw);
+        }
+      } catch {
+        // Keep the in-memory warning even if the corrupt copy cannot be stored.
+      }
+    }
+  }
+
+  try {
+    const backupRaw = localStorage.getItem(STORAGE_BACKUP_KEY);
+    if (backupRaw) {
+      const backup = parseStoredState(backupRaw);
+      state.trips = backup.trips;
+      startupNotice = raw
+        ? "主数据读取失败，已从最近备份恢复"
+        : "已从最近备份恢复旅行数据";
+      return { needsSave: true, recovered: true };
     }
   } catch (error) {
-    console.warn("Failed to load saved state", error);
+    console.warn("Failed to parse backup state", error);
   }
+
+  state.trips = [];
+  if (raw) {
+    startupNotice = "数据读取失败，原始数据副本已保留";
+  }
+  return { needsSave: false, recovered: false };
 }
 
 function saveState() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, trips: state.trips }));
+  const next = JSON.stringify({ version: CURRENT_SCHEMA_VERSION, trips: state.trips });
+  try {
+    const previous = localStorage.getItem(STORAGE_KEY);
+    if (previous) {
+      try {
+        parseStoredState(previous);
+        localStorage.setItem(STORAGE_BACKUP_KEY, previous);
+      } catch {
+        // Never replace a valid backup with unreadable data.
+      }
+    }
+  } catch {
+    // Backup failure should not prevent trying to save the main state.
+  }
+  try {
+    localStorage.setItem(STORAGE_KEY, next);
+    return true;
+  } catch (error) {
+    console.error("Failed to save state", error);
+    toast("保存失败，请检查浏览器存储空间");
+    return false;
+  }
 }
 
 function currentTrip() {
@@ -499,9 +611,8 @@ function openImageDb() {
   return imageDbPromise;
 }
 
-async function saveImageBlob(blob) {
+async function putImageBlob(id, blob) {
   const db = await openImageDb();
-  const id = uid();
   await new Promise((resolve, reject) => {
     const transaction = db.transaction(IMAGE_STORE, "readwrite");
     transaction.objectStore(IMAGE_STORE).put(blob, id);
@@ -509,6 +620,10 @@ async function saveImageBlob(blob) {
     transaction.onerror = () => reject(transaction.error);
   });
   return id;
+}
+
+async function saveImageBlob(blob) {
+  return putImageBlob(uid(), blob);
 }
 
 async function loadImageBlob(id) {
@@ -549,6 +664,281 @@ async function processImageFile(file) {
   context.drawImage(bitmap, 0, 0, width, height);
   bitmap.close();
   return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.75));
+}
+
+function collectImageIdsFromTrip(trip) {
+  const ids = new Set();
+  for (const item of trip.items || []) {
+    for (const imageId of collectImageIdsFromItem(item)) {
+      ids.add(imageId);
+    }
+  }
+  return [...ids];
+}
+
+function collectImageIdsFromItem(item) {
+  const ids = new Set();
+  if (!item) {
+    return [];
+  }
+  for (const imageId of item.noteImageIds || []) {
+    ids.add(imageId);
+  }
+  for (const expense of item.expenses || []) {
+    for (const detail of expense.details || []) {
+      for (const imageId of detail.imageIds || []) {
+        ids.add(imageId);
+      }
+    }
+  }
+  return [...ids];
+}
+
+function collectImageIdsFromExpense(expense) {
+  const ids = new Set();
+  for (const detail of expense?.details || []) {
+    for (const imageId of detail.imageIds || []) {
+      ids.add(imageId);
+    }
+  }
+  return [...ids];
+}
+
+function arrayBufferToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  const chunkSize = 0x8000;
+  let binary = "";
+  for (let index = 0; index < bytes.length; index += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function base64ToBlob(data, type) {
+  const binary = atob(data);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index++) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return new Blob([bytes], { type: type || "image/jpeg" });
+}
+
+async function buildBackupDocument(includeImages = true) {
+  const trips = JSON.parse(JSON.stringify(state.trips));
+  const imageIds = [...new Set(trips.flatMap((trip) => collectImageIdsFromTrip(trip)))];
+  const images = {};
+  if (includeImages) {
+    for (const imageId of imageIds) {
+      const blob = await loadImageBlob(imageId);
+      if (!blob) {
+        continue;
+      }
+      images[imageId] = {
+        type: blob.type || "image/jpeg",
+        data: arrayBufferToBase64(await blob.arrayBuffer())
+      };
+    }
+  }
+  return {
+    format: BACKUP_FORMAT,
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    includeImages: Boolean(includeImages),
+    trips,
+    images
+  };
+}
+
+function downloadBackupDocument(documentData) {
+  const now = new Date();
+  const pad = (value) => String(value).padStart(2, "0");
+  const filename = `travel-aa-backup-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.travelaa.json`;
+  const blob = new Blob([JSON.stringify(documentData, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function validateBackupDocument(documentData) {
+  if (!documentData || documentData.format !== BACKUP_FORMAT ||
+      !Array.isArray(documentData.trips)) {
+    throw new Error("不是有效的旅行AA备份文件");
+  }
+  const trips = normalizeTripsData(documentData.trips);
+  const images = documentData.images && typeof documentData.images === "object"
+    ? documentData.images
+    : {};
+  for (const image of Object.values(images)) {
+    if (!image || typeof image.data !== "string" ||
+        !/^[A-Za-z0-9+/]+={0,2}$/.test(image.data)) {
+      throw new Error("备份中的图片数据已损坏");
+    }
+  }
+  const memberCount = trips.reduce((sum, trip) => sum + trip.members.length, 0);
+  const itemCount = trips.reduce((sum, trip) => sum + trip.items.length, 0);
+  const expenseCount = trips.reduce((sum, trip) => {
+    return sum + trip.items.reduce((itemSum, item) => itemSum + item.expenses.length, 0);
+  }, 0);
+  return {
+    backup: {
+      format: BACKUP_FORMAT,
+      version: Number(documentData.version) || 1,
+      exportedAt: documentData.exportedAt || null,
+      trips,
+      images
+    },
+    summary: {
+      trips: trips.length,
+      members: memberCount,
+      items: itemCount,
+      expenses: expenseCount,
+      images: Object.keys(images).length
+    }
+  };
+}
+
+function cloneTripForMerge(sourceTrip) {
+  const trip = JSON.parse(JSON.stringify(sourceTrip));
+  const memberIdMap = new Map();
+  const itemIdMap = new Map();
+  const imageIdMap = new Map();
+  const freshImageId = (oldId) => {
+    if (!oldId) {
+      return oldId;
+    }
+    if (!imageIdMap.has(oldId)) {
+      imageIdMap.set(oldId, uid());
+    }
+    return imageIdMap.get(oldId);
+  };
+
+  trip.id = uid();
+  trip.currentMemberId = null;
+  trip.members = (trip.members || []).map((member) => {
+    const next = { ...member, id: uid(), isSelf: false };
+    memberIdMap.set(member.id, next.id);
+    return next;
+  });
+  trip.items = (trip.items || []).map((item) => {
+    const next = {
+      ...item,
+      id: uid(),
+      noteImageIds: (item.noteImageIds || []).map(freshImageId)
+    };
+    itemIdMap.set(item.id, next.id);
+    next.expenses = (item.expenses || []).map((expense) => {
+      const fixedShares = {};
+      for (const [memberId, value] of Object.entries(expense.fixedShares || {})) {
+        const nextMemberId = memberIdMap.get(memberId);
+        if (nextMemberId) {
+          fixedShares[nextMemberId] = value;
+        }
+      }
+      const ratios = {};
+      for (const [memberId, value] of Object.entries(expense.ratios || {})) {
+        const nextMemberId = memberIdMap.get(memberId);
+        if (nextMemberId) {
+          ratios[nextMemberId] = value;
+        }
+      }
+      return {
+        ...expense,
+        id: uid(),
+        payerId: memberIdMap.get(expense.payerId) || null,
+        participantIds: (expense.participantIds || [])
+          .map((memberId) => memberIdMap.get(memberId))
+          .filter(Boolean),
+        fixedShares,
+        ratios,
+        details: (expense.details || []).map((detail) => ({
+          ...detail,
+          id: uid(),
+          imageIds: (detail.imageIds || []).map(freshImageId)
+        }))
+      };
+    });
+    return next;
+  });
+  for (const item of trip.items) {
+    item.anchorBeforeId = itemIdMap.get(item.anchorBeforeId) || null;
+    item.anchorAfterId = itemIdMap.get(item.anchorAfterId) || null;
+  }
+  trip.completedTransfers = (trip.completedTransfers || []).map((transfer) => ({
+    ...transfer,
+    id: uid(),
+    fromId: memberIdMap.get(transfer.fromId) || null,
+    toId: memberIdMap.get(transfer.toId) || null
+  }));
+  return { trip, imageIdMap };
+}
+
+function prepareBackupImport(backup, mode) {
+  if (mode === "replace") {
+    return {
+      trips: JSON.parse(JSON.stringify(backup.trips)),
+      images: JSON.parse(JSON.stringify(backup.images || {}))
+    };
+  }
+  const trips = [];
+  const images = {};
+  for (const sourceTrip of backup.trips) {
+    const { trip, imageIdMap } = cloneTripForMerge(sourceTrip);
+    trips.push(trip);
+    for (const [oldImageId, nextImageId] of imageIdMap.entries()) {
+      if (backup.images?.[oldImageId]) {
+        images[nextImageId] = backup.images[oldImageId];
+      }
+    }
+  }
+  return { trips, images };
+}
+
+async function restoreBackupImages(images) {
+  const changedIds = [];
+  const previousBlobs = new Map();
+  for (const [imageId, image] of Object.entries(images || {})) {
+    if (!image || typeof image.data !== "string") {
+      continue;
+    }
+    try {
+      previousBlobs.set(imageId, await loadImageBlob(imageId));
+      await putImageBlob(imageId, base64ToBlob(image.data, image.type));
+      changedIds.push(imageId);
+    } catch (error) {
+      console.warn("Failed to restore image", imageId, error);
+    }
+  }
+  return { changedIds, previousBlobs };
+}
+
+async function rollbackRestoredImages(snapshot) {
+  for (const imageId of snapshot?.changedIds || []) {
+    try {
+      const previous = snapshot.previousBlobs.get(imageId);
+      if (previous) {
+        await putImageBlob(imageId, previous);
+      } else {
+        await deleteImageBlob(imageId);
+      }
+    } catch (error) {
+      console.warn("Failed to roll back restored image", imageId, error);
+    }
+  }
+}
+
+async function deleteImagesByIds(imageIds) {
+  for (const imageId of imageIds) {
+    try {
+      await deleteImageBlob(imageId);
+    } catch (error) {
+      console.warn("Failed to delete image", imageId, error);
+    }
+  }
 }
 
 function newExpense(trip, category) {
@@ -621,8 +1011,11 @@ function render() {
     renderTransferSheet();
   } else if (state.view === "tripForm") {
     renderTripForm();
+  } else if (state.view === "dataTransfer") {
+    renderDataTransfer();
   }
   hydrateImages();
+  renderGlobalOverlays();
 }
 
 function hydrateImages() {
@@ -639,6 +1032,204 @@ function hydrateImages() {
       });
     }
   });
+}
+
+function loadDraftSnapshot() {
+  try {
+    const raw = localStorage.getItem(DRAFT_KEY);
+    if (!raw) {
+      return null;
+    }
+    const parsed = JSON.parse(raw);
+    if (!parsed || !["item", "tripForm"].includes(parsed.kind) || !parsed.data) {
+      clearDraftSnapshot();
+      return null;
+    }
+    if (parsed.kind === "item" && !state.trips.some((trip) => trip.id === parsed.tripId)) {
+      clearDraftSnapshot();
+      return null;
+    }
+    if (parsed.kind === "tripForm" && parsed.data.editingTripId &&
+        !state.trips.some((trip) => trip.id === parsed.data.editingTripId)) {
+      clearDraftSnapshot();
+      return null;
+    }
+    return parsed;
+  } catch {
+    clearDraftSnapshot();
+    return null;
+  }
+}
+
+function persistDraftSnapshot() {
+  try {
+    if (state.view === "item" && state.draft) {
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({
+        kind: "item",
+        tripId: state.activeTripId,
+        savedAt: Date.now(),
+        data: state.draft
+      }));
+    } else if (state.view === "tripForm" && state.tripForm) {
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({
+        kind: "tripForm",
+        tripId: state.tripForm.editingTripId || null,
+        savedAt: Date.now(),
+        data: state.tripForm
+      }));
+    }
+  } catch {
+    // Draft persistence is best-effort and must not interrupt editing.
+  }
+}
+
+function scheduleDraftSnapshot() {
+  window.clearTimeout(draftPersistTimer);
+  draftPersistTimer = window.setTimeout(persistDraftSnapshot, 250);
+}
+
+function clearDraftSnapshot() {
+  window.clearTimeout(draftPersistTimer);
+  draftPersistTimer = null;
+  try {
+    localStorage.removeItem(DRAFT_KEY);
+  } catch {
+    // Ignore storage cleanup failures.
+  }
+}
+
+function discardUnsavedDraftImages(draft, sourceItem = null) {
+  if (!draft) {
+    return;
+  }
+  const existingIds = new Set(sourceItem ? collectImageIdsFromItem(sourceItem) : []);
+  const addedIds = collectImageIdsFromItem(draft).filter((imageId) => !existingIds.has(imageId));
+  if (addedIds.length > 0) {
+    deleteImagesByIds(addedIds);
+  }
+}
+
+function deleteImagesRemovedFromItem(previousItem, savedItem) {
+  if (!previousItem) {
+    return;
+  }
+  const savedIds = new Set(collectImageIdsFromItem(savedItem));
+  const removedIds = collectImageIdsFromItem(previousItem)
+    .filter((imageId) => !savedIds.has(imageId));
+  if (removedIds.length > 0) {
+    deleteImagesByIds(removedIds);
+  }
+}
+
+function renderDraftRecoveryModal() {
+  const draft = state.pendingDraft;
+  const title = draft.kind === "item"
+    ? (draft.data.title ? `「${escapeHtml(draft.data.title)}」` : "一条未保存的行程")
+    : "未保存的旅行设置";
+  return `
+    <div class="modal-backdrop">
+      <div class="modal-card confirm-modal">
+        <div class="modal-head"><h2>发现未保存的编辑</h2></div>
+        <div class="modal-divider"></div>
+        <p class="confirm-message">上次正在编辑${title}，是否恢复？</p>
+        <div class="row confirm-actions">
+          <button class="btn ghost grow" data-modal-action="discard-draft">丢弃</button>
+          <button class="btn primary grow" data-modal-action="restore-draft">恢复</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderUpdateModal() {
+  return `
+    <div class="modal-backdrop">
+      <div class="modal-card confirm-modal">
+        <div class="modal-head"><h2>发现新版本</h2></div>
+        <div class="modal-divider"></div>
+        <p class="confirm-message">新版本已经准备好，刷新后即可使用。</p>
+        <div class="row confirm-actions">
+          <button class="btn ghost grow" data-modal-action="update-later">稍后</button>
+          <button class="btn primary grow" data-modal-action="update-now">立即更新</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderConfirmModal() {
+  if (!pendingConfirm) {
+    return "";
+  }
+  return `
+    <div class="modal-backdrop" data-modal-action="cancel-global-confirm">
+      <div class="modal-card confirm-modal">
+        <div class="modal-head"><h2>${escapeHtml(pendingConfirm.title)}</h2></div>
+        <div class="modal-divider"></div>
+        <p class="confirm-message">${escapeHtml(pendingConfirm.message)}</p>
+        <div class="row confirm-actions">
+          <button class="btn ghost grow" data-modal-action="cancel-global-confirm">取消</button>
+          <button class="btn danger grow" data-modal-action="confirm-global-confirm">${escapeHtml(pendingConfirm.confirmLabel || "删除")}</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderGlobalOverlays() {
+  if (!$modalRoot) {
+    return;
+  }
+  if (state.pendingDraft) {
+    $modalRoot.innerHTML = renderDraftRecoveryModal();
+  } else if (pendingUpdateWorker) {
+    $modalRoot.innerHTML = renderUpdateModal();
+  } else if (pendingConfirm) {
+    $modalRoot.innerHTML = renderConfirmModal();
+  } else {
+    $modalRoot.innerHTML = "";
+  }
+}
+
+function openConfirmDialog(options) {
+  pendingConfirm = {
+    title: options.title || "确认操作",
+    message: options.message || "",
+    confirmLabel: options.confirmLabel || "删除",
+    onConfirm: options.onConfirm
+  };
+  renderGlobalOverlays();
+}
+
+function closeConfirmDialog() {
+  pendingConfirm = null;
+  renderGlobalOverlays();
+}
+
+function restorePendingDraft() {
+  const draft = state.pendingDraft;
+  if (!draft) {
+    return;
+  }
+  state.pendingDraft = null;
+  if (draft.kind === "tripForm") {
+    state.tripForm = JSON.parse(JSON.stringify(draft.data));
+    state.view = "tripForm";
+    render();
+    return;
+  }
+  const trip = state.trips.find((entry) => entry.id === draft.tripId);
+  if (!trip) {
+    clearDraftSnapshot();
+    renderGlobalOverlays();
+    return;
+  }
+  state.activeTripId = trip.id;
+  state.activeDay = Math.min(
+    Math.max(0, Number(draft.data.dayIndex) || 0),
+    Math.max(0, dayDates(trip).length - 1)
+  );
+  state.draft = JSON.parse(JSON.stringify(draft.data));
+  state.itemInsertContext = null;
+  state.view = "item";
+  render();
 }
 
 function renderTripList() {
@@ -660,12 +1251,183 @@ function renderTripList() {
 
   $app.innerHTML = `
     <div class="app-shell">
-      <div class="topbar"><h1>我的旅行</h1></div>
+      <div class="topbar">
+        <h1>我的旅行</h1>
+        <button class="icon-btn" data-action="open-data-transfer" aria-label="导出与导入">${icon("download", 22)}</button>
+      </div>
       <main class="page">
         ${trips || `<div class="empty">还没有旅行计划</div>`}
         <button class="btn primary block" data-action="new-trip">${icon("plus", 18)} 新建旅行</button>
       </main>
     </div>`;
+}
+
+function formatBackupTime(value) {
+  if (!value) {
+    return "未知时间";
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return "未知时间";
+  }
+  return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日 ${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+}
+
+function renderExportModal() {
+  return `
+    <div class="modal-backdrop" data-action="close-export-modal">
+      <div class="modal-card export-modal">
+        <div class="modal-head">
+          <h2>导出全部数据</h2>
+          <button class="icon-btn" data-action="close-export-modal" aria-label="关闭">${icon("x", 20)}</button>
+        </div>
+        <div class="modal-divider"></div>
+        <p class="confirm-message">导出的文件包含所有旅行、成员、行程和账单。</p>
+        <label class="export-option">
+          <input type="checkbox" id="export-include-images" ${state.exportIncludeImages ? "checked" : ""} />
+          <span>包含图片</span>
+        </label>
+        <div class="row confirm-actions">
+          <button class="btn ghost grow" data-action="close-export-modal">取消</button>
+          <button class="btn primary grow" data-action="confirm-export">导出</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderImportModal() {
+  const preview = state.importPreview;
+  if (!preview) {
+    return "";
+  }
+  const { backup, summary } = preview;
+  return `
+    <div class="modal-backdrop" data-action="close-import-modal">
+      <div class="modal-card import-modal">
+        <div class="modal-head">
+          <h2>导入备份</h2>
+          <button class="icon-btn" data-action="close-import-modal" aria-label="关闭">${icon("x", 20)}</button>
+        </div>
+        <div class="modal-divider"></div>
+        <div class="backup-summary">
+          <p>${summary.trips} 个旅行 · ${summary.members} 位成员</p>
+          <p>${summary.items} 条行程 · ${summary.expenses} 条账单 · ${summary.images} 张图片</p>
+          <p class="muted">备份时间：${escapeHtml(formatBackupTime(backup.exportedAt))}</p>
+        </div>
+        <div class="import-actions">
+          <button class="btn primary block" data-action="confirm-import" data-mode="merge">合并导入</button>
+          <button class="btn danger block" data-action="confirm-import" data-mode="replace">替换当前数据</button>
+          <button class="btn ghost block" data-action="close-import-modal">取消</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderDataTransfer() {
+  $app.innerHTML = `
+    <div class="app-shell">
+      <div class="topbar">
+        <button class="icon-btn" data-action="back-list" aria-label="返回">${icon("back", 22)}</button>
+        <h1>导出与导入</h1>
+      </div>
+      <main class="page">
+        <div class="form-block">
+          <label class="form-label">导出旅行数据</label>
+          <p class="data-page-note">把当前所有旅行和账单保存为一个备份文件。</p>
+          <button class="btn primary block" data-action="open-export-modal">${icon("download", 18)} 导出全部数据</button>
+        </div>
+        <div class="form-block">
+          <label class="form-label">从已有备份恢复</label>
+          <p class="data-page-note">选择之前导出的备份文件。</p>
+          <button class="btn block" data-action="choose-import-file">${icon("upload", 18)} 选择备份文件</button>
+          <input id="backup-file-input" type="file" accept=".json,.travelaa.json,application/json" hidden />
+        </div>
+      </main>
+      ${state.exportModal ? renderExportModal() : ""}
+      ${state.importPreview ? renderImportModal() : ""}
+    </div>`;
+}
+
+async function exportAllData() {
+  const checkbox = document.getElementById("export-include-images");
+  const includeImages = checkbox ? checkbox.checked : state.exportIncludeImages;
+  try {
+    const documentData = await buildBackupDocument(includeImages);
+    downloadBackupDocument(documentData);
+    state.exportModal = false;
+    state.exportIncludeImages = includeImages;
+    renderDataTransfer();
+    toast("备份已导出");
+  } catch (error) {
+    console.error("Failed to export backup", error);
+    toast("导出失败，请重试");
+  }
+}
+
+async function handleImportFile(file) {
+  if (!file) {
+    return;
+  }
+  try {
+    const text = await file.text();
+    const parsed = JSON.parse(text);
+    state.importPreview = validateBackupDocument(parsed);
+    state.exportModal = false;
+    renderDataTransfer();
+  } catch (error) {
+    console.warn("Failed to parse backup file", error);
+    toast(error?.message === "不是有效的旅行AA备份文件"
+      ? "不是有效的旅行AA备份文件"
+      : "备份文件无法读取");
+  }
+}
+
+async function applyImportBackup(mode) {
+  const preview = state.importPreview;
+  if (!preview || !["merge", "replace"].includes(mode)) {
+    return;
+  }
+  const previousTrips = JSON.parse(JSON.stringify(state.trips));
+  const previousActiveTripId = state.activeTripId;
+  const previousImageIds = state.trips.flatMap((trip) => collectImageIdsFromTrip(trip));
+  const prepared = prepareBackupImport(preview.backup, mode);
+  let imageSnapshot = null;
+  try {
+    imageSnapshot = await restoreBackupImages(prepared.images);
+    const importedTrips = prepared.trips;
+    if (mode === "replace") {
+      state.trips = importedTrips;
+    } else {
+      state.trips.push(...importedTrips);
+    }
+    state.activeTripId = null;
+    state.activeDay = 0;
+    state.dayTabsScrollLeft = 0;
+    if (!saveState()) {
+      await rollbackRestoredImages(imageSnapshot);
+      state.trips = previousTrips;
+      state.activeTripId = previousActiveTripId;
+      renderDataTransfer();
+      return;
+    }
+    clearDraftSnapshot();
+    state.pendingDraft = null;
+    if (mode === "replace") {
+      const importedImageIds = new Set(state.trips.flatMap((trip) => collectImageIdsFromTrip(trip)));
+      deleteImagesByIds(previousImageIds.filter((imageId) => !importedImageIds.has(imageId)));
+    }
+    state.importPreview = null;
+    state.exportModal = false;
+    state.view = "list";
+    render();
+    toast(mode === "replace" ? "已替换为备份数据" : "备份已合并导入");
+  } catch (error) {
+    console.error("Failed to import backup", error);
+    await rollbackRestoredImages(imageSnapshot);
+    state.trips = previousTrips;
+    state.activeTripId = previousActiveTripId;
+    toast("导入失败，请检查备份文件");
+  }
 }
 
 function categoryIcon(categoryId, size = 18) {
@@ -1196,6 +1958,7 @@ function renderTripForm() {
       ${state.modeInfoOpen ? renderModeInfoModal() : ""}
       ${state.memberModal ? renderMemberModal() : ""}
     </div>`;
+  scheduleDraftSnapshot();
   if (state.memberModal) {
     requestAnimationFrame(() => {
       const input = document.getElementById("member-modal-name");
@@ -1507,6 +2270,7 @@ function renderItemForm(preserveScroll = false) {
       ${state.detailDeleteConfirm ? renderDetailDeleteModal() : ""}
       ${state.splitModeInfoOpen ? renderSplitModeInfoModal() : ""}
     </div>`;
+  scheduleDraftSnapshot();
   if (state.memberDropdown) {
     const dropdown = state.memberDropdown;
     const restoreScroll = state.dropdownScrollTop;
@@ -2043,10 +2807,6 @@ function deleteDraftDetail(expenseIndex, detailId) {
   const expense = state.draft?.expenses[expenseIndex];
   if (!expense) {
     return;
-  }
-  const detail = (expense.details || []).find((entry) => entry.id === detailId);
-  if (detail) {
-    (detail.imageIds || []).forEach((imageId) => deleteImageBlob(imageId));
   }
   expense.details = (expense.details || []).filter((entry) => entry.id !== detailId);
   state.detailDeleteConfirm = null;
@@ -2956,8 +3716,9 @@ function saveDraftItem() {
   draft.noteImageIds = draft.noteImageIds || [];
 
   const index = trip.items.findIndex((item) => item.id === draft.id);
+  const previousItem = index >= 0 ? trip.items[index] : null;
   if (index >= 0) {
-    const existing = trip.items[index];
+    const existing = previousItem;
     const dayChanged = existing.dayIndex !== draft.dayIndex;
     const hadTime = itemHasTime(existing);
     const hasTime = itemHasTime(draft);
@@ -2990,7 +3751,22 @@ function saveDraftItem() {
     }
     trip.items.push(draft);
   }
-  saveState();
+  if (!saveState()) {
+    if (index >= 0) {
+      trip.items[index] = previousItem;
+    } else {
+      const insertedIndex = trip.items.findIndex((item) => item.id === draft.id);
+      if (insertedIndex >= 0) {
+        trip.items.splice(insertedIndex, 1);
+      }
+    }
+    renderItemForm(true);
+    return;
+  }
+  clearDraftSnapshot();
+  if (previousItem) {
+    deleteImagesRemovedFromItem(previousItem, draft);
+  }
   state.draft = null;
   state.expandedExpenseId = null;
   state.splitModeInfoOpen = false;
@@ -3095,6 +3871,21 @@ function hideSubNameRow(index) {
   renderItemForm(true);
 }
 
+function expenseHasUserContent(expense) {
+  if (!expense) {
+    return false;
+  }
+  if (expense.subName?.trim() || Math.max(0, Number(expense.amountCents) || 0) > 0) {
+    return true;
+  }
+  if ((expense.details || []).some((detail) =>
+    detail.text?.trim() || (detail.imageIds || []).length > 0)) {
+    return true;
+  }
+  return Object.values(expense.fixedShares || {}).some((value) => Number(value) > 0) ||
+    Object.values(expense.ratios || {}).some((value) => Number(value) > 0);
+}
+
 function removeExpense(index) {
   if (state.draft.expenses.length <= 1) {
     toast("至少保留一个费用项目");
@@ -3192,7 +3983,10 @@ function saveTransferModal() {
     amountCents,
     completedAt: transferTime ? fromDatetimeLocal(transferTime) : null
   });
-  saveState();
+  if (!saveState()) {
+    trip.completedTransfers.pop();
+    return;
+  }
   state.transferModal = null;
   renderSettlement();
 }
@@ -3230,13 +4024,18 @@ function saveTransfer() {
   }
 
   if (draft.editIndex !== undefined) {
+    const previousTransfer = trip.completedTransfers[draft.editIndex];
     trip.completedTransfers[draft.editIndex] = {
-      id: trip.completedTransfers[draft.editIndex].id,
+      id: previousTransfer.id,
       fromId,
       toId,
       amountCents,
       completedAt: draft.completedAt || Date.now()
     };
+    if (!saveState()) {
+      trip.completedTransfers[draft.editIndex] = previousTransfer;
+      return;
+    }
   } else {
     trip.completedTransfers.push({
       id: uid(),
@@ -3245,8 +4044,11 @@ function saveTransfer() {
       amountCents,
       completedAt: draft.completedAt || Date.now()
     });
+    if (!saveState()) {
+      trip.completedTransfers.pop();
+      return;
+    }
   }
-  saveState();
   state.transferDraft = null;
   state.view = "settlement";
   render();
@@ -3254,8 +4056,12 @@ function saveTransfer() {
 
 function undoTransfer(index) {
   const trip = currentTrip();
-  trip.completedTransfers.splice(index, 1);
-  saveState();
+  const removed = trip.completedTransfers.splice(index, 1)[0];
+  if (!saveState()) {
+    if (removed) {
+      trip.completedTransfers.splice(index, 0, removed);
+    }
+  }
   renderSettlement();
 }
 
@@ -3271,7 +4077,37 @@ $app.addEventListener("click", (event) => {
   const action = target.dataset.action;
   const trip = currentTrip();
 
-  if (action === "new-trip") {
+  if (action === "open-data-transfer") {
+    state.exportModal = false;
+    state.importPreview = null;
+    state.view = "dataTransfer";
+    render();
+  } else if (action === "open-export-modal") {
+    state.exportIncludeImages = true;
+    state.exportModal = true;
+    state.importPreview = null;
+    renderDataTransfer();
+  } else if (action === "close-export-modal") {
+    const isBackdrop = target.classList.contains("modal-backdrop");
+    if (isBackdrop && event.target !== target) {
+      return;
+    }
+    state.exportModal = false;
+    renderDataTransfer();
+  } else if (action === "confirm-export") {
+    exportAllData();
+  } else if (action === "choose-import-file") {
+    document.getElementById("backup-file-input")?.click();
+  } else if (action === "close-import-modal") {
+    const isBackdrop = target.classList.contains("modal-backdrop");
+    if (isBackdrop && event.target !== target) {
+      return;
+    }
+    state.importPreview = null;
+    renderDataTransfer();
+  } else if (action === "confirm-import") {
+    applyImportBackup(target.dataset.mode);
+  } else if (action === "new-trip") {
     openTripForm();
   } else if (action === "set-trip-form-mode") {
     syncTripFormFromDom();
@@ -3308,6 +4144,7 @@ $app.addEventListener("click", (event) => {
   } else if (action === "save-trip-form") {
     saveTripForm();
   } else if (action === "cancel-trip-form") {
+    clearDraftSnapshot();
     state.tripForm = null;
     state.modeInfoOpen = false;
     state.memberModal = null;
@@ -3318,6 +4155,8 @@ $app.addEventListener("click", (event) => {
       openTripForm(trip.id);
     }
   } else if (action === "back-list") {
+    state.exportModal = false;
+    state.importPreview = null;
     state.view = "list";
     render();
   } else if (action === "create-trip") {
@@ -3330,13 +4169,35 @@ $app.addEventListener("click", (event) => {
     state.view = "trip";
     render();
   } else if (action === "delete-trip") {
-    if (window.confirm("删除这个旅行及其全部账单？")) {
-      state.trips = state.trips.filter((item) => item.id !== target.dataset.tripId);
-      if (state.activeTripId === target.dataset.tripId) {
-        state.activeTripId = state.trips[0]?.id || null;
-      }
-      saveState();
-      render();
+    const tripId = target.dataset.tripId;
+    const tripIndex = state.trips.findIndex((entry) => entry.id === tripId);
+    if (tripIndex >= 0) {
+      openConfirmDialog({
+        title: "删除旅行",
+        message: "确定删除这个旅行及其全部账单吗？关联图片也会一并删除。",
+        confirmLabel: "删除",
+        onConfirm: () => {
+          const removedTrip = state.trips[tripIndex];
+          const previousActiveTripId = state.activeTripId;
+          const imageIds = collectImageIdsFromTrip(removedTrip);
+          state.trips.splice(tripIndex, 1);
+          if (state.activeTripId === tripId) {
+            state.activeTripId = state.trips[0]?.id || null;
+          }
+          if (!saveState()) {
+            state.trips.splice(tripIndex, 0, removedTrip);
+            state.activeTripId = previousActiveTripId;
+            render();
+            return;
+          }
+          deleteImagesByIds(imageIds);
+          if (state.pendingDraft?.tripId === tripId) {
+            clearDraftSnapshot();
+            state.pendingDraft = null;
+          }
+          render();
+        }
+      });
     }
   } else if (action === "set-day") {
     const tabsElement = document.querySelector(".day-tabs");
@@ -3376,15 +4237,28 @@ $app.addEventListener("click", (event) => {
     }
   } else if (action === "confirm-mode-switch") {
     if (state.modeModal && trip) {
+      const previousMode = trip.mode;
+      const previousStatuses = new Map();
       state.modeModal.entries.forEach((entry) => {
         const item = trip.items.find((candidate) => candidate.id === entry.itemId);
         const expense = item?.expenses.find((candidate) => candidate.id === entry.expenseId);
         if (expense) {
+          previousStatuses.set(expense.id, expense.status);
           expense.status = state.modeModal.draft[expense.id] || expense.status;
         }
       });
       trip.mode = "record";
-      saveState();
+      if (!saveState()) {
+        trip.mode = previousMode;
+        for (const entry of state.modeModal.entries) {
+          const item = trip.items.find((candidate) => candidate.id === entry.itemId);
+          const expense = item?.expenses.find((candidate) => candidate.id === entry.expenseId);
+          if (expense && previousStatuses.has(expense.id)) {
+            expense.status = previousStatuses.get(expense.id);
+          }
+        }
+        return;
+      }
     }
     state.modeModal = null;
     render();
@@ -3427,13 +4301,19 @@ $app.addEventListener("click", (event) => {
   } else if (action === "save-status-modal") {
     const item = trip?.items.find((entry) => entry.id === state.statusModal?.itemId);
     if (item && state.statusModal) {
+      const previousStatuses = item.expenses.map((expense) => expense.status);
       item.expenses.forEach((expense) => {
         const nextStatus = state.statusModal.draft[expense.id];
         if (nextStatus) {
           expense.status = nextStatus;
         }
       });
-      saveState();
+      if (!saveState()) {
+        item.expenses.forEach((expense, index) => {
+          expense.status = previousStatuses[index];
+        });
+        return;
+      }
     }
     state.statusModal = null;
     state.view = "trip";
@@ -3449,11 +4329,17 @@ $app.addEventListener("click", (event) => {
     const item = trip?.items.find((entry) => entry.id === state.statusItemId);
     if (item) {
       const expense = item.expenses[Number(target.dataset.expense)];
+      const previousStatus = expense.status;
       expense.status = target.dataset.status;
-      saveState();
+      if (!saveState()) {
+        expense.status = previousStatus;
+      }
       renderStatusSheet();
     }
   } else if (action === "cancel-item") {
+    const sourceItem = trip?.items.find((item) => item.id === state.draft?.id) || null;
+    discardUnsavedDraftImages(state.draft, sourceItem);
+    clearDraftSnapshot();
     state.draft = null;
     state.expandedExpenseId = null;
     state.splitModeInfoOpen = false;
@@ -3466,19 +4352,40 @@ $app.addEventListener("click", (event) => {
   } else if (action === "save-item") {
     saveDraftItem();
   } else if (action === "delete-item") {
-    if (window.confirm("删除这条行程？")) {
-      const itemId = state.draft.id;
-      trip.items = trip.items.filter((item) => item.id !== itemId);
-      state.draft = null;
-      state.expandedExpenseId = null;
-      state.splitModeInfoOpen = false;
-      state.memberDropdown = null;
-      state.dropdownScrollTop = 0;
-      state.amountFlashExpenseId = null;
-      state.detailDeleteConfirm = null;
-      saveState();
-      state.view = "trip";
-      render();
+    const itemId = state.draft?.id;
+    if (trip && itemId) {
+      openConfirmDialog({
+        title: "删除行程",
+        message: "确定删除这条行程吗？关联的费用和图片也会一并删除。",
+        confirmLabel: "删除",
+        onConfirm: () => {
+          const removedIndex = trip.items.findIndex((item) => item.id === itemId);
+          if (removedIndex < 0) {
+            return;
+          }
+          const removedItem = trip.items[removedIndex];
+          const imageIds = new Set([
+            ...collectImageIdsFromItem(removedItem),
+            ...collectImageIdsFromItem(state.draft)
+          ]);
+          trip.items.splice(removedIndex, 1);
+          if (!saveState()) {
+            trip.items.splice(removedIndex, 0, removedItem);
+            return;
+          }
+          clearDraftSnapshot();
+          deleteImagesByIds([...imageIds]);
+          state.draft = null;
+          state.expandedExpenseId = null;
+          state.splitModeInfoOpen = false;
+          state.memberDropdown = null;
+          state.dropdownScrollTop = 0;
+          state.amountFlashExpenseId = null;
+          state.detailDeleteConfirm = null;
+          state.view = "trip";
+          render();
+        }
+      });
     }
   } else if (action === "set-category") {
     setCategory(target.dataset.category);
@@ -3492,12 +4399,24 @@ $app.addEventListener("click", (event) => {
     if (row) {
       row.style.display = "none";
     }
+    scheduleDraftSnapshot();
   } else if (action === "add-expense") {
     addExpense();
   } else if (action === "hide-subname-row") {
     hideSubNameRow(Number(target.dataset.expense));
   } else if (action === "remove-expense") {
-    removeExpense(Number(target.dataset.expense));
+    const expenseIndex = Number(target.dataset.expense);
+    const expense = state.draft?.expenses[expenseIndex];
+    if (expense && expenseHasUserContent(expense)) {
+      openConfirmDialog({
+        title: "删除费用项目",
+        message: "确定删除这个费用项目吗？其中的金额、分摊和明细也会一并删除。",
+        confirmLabel: "删除",
+        onConfirm: () => removeExpense(expenseIndex)
+      });
+    } else {
+      removeExpense(expenseIndex);
+    }
   } else if (action === "toggle-expense-settings") {
     const expenseId = target.dataset.expenseId;
     state.expandedExpenseId = state.expandedExpenseId === expenseId ? null : expenseId;
@@ -3584,6 +4503,7 @@ $app.addEventListener("click", (event) => {
     if (input) {
       input.value = target.dataset.value;
     }
+    scheduleDraftSnapshot();
   } else if (action === "toggle-participant") {
     const currentTripValue = currentTrip();
     const expense = state.draft.expenses[Number(target.dataset.expense)];
@@ -3685,7 +4605,6 @@ $app.addEventListener("click", (event) => {
     const detail = (expense?.details || []).find((entry) => entry.id === target.dataset.detail);
     if (detail) {
       detail.imageIds = detail.imageIds.filter((imageId) => imageId !== target.dataset.imageId);
-      deleteImageBlob(target.dataset.imageId);
       renderItemForm(true);
     }
   } else if (action === "add-note-image") {
@@ -3693,7 +4612,6 @@ $app.addEventListener("click", (event) => {
   } else if (action === "remove-note-image") {
     if (state.draft) {
       state.draft.noteImageIds = (state.draft.noteImageIds || []).filter((imageId) => imageId !== target.dataset.imageId);
-      deleteImageBlob(target.dataset.imageId);
       renderItemForm(true);
     }
   } else if (action === "new-transfer") {
@@ -3759,8 +4677,11 @@ $app.addEventListener("click", (event) => {
   } else if (action === "undo-transfer") {
     undoTransfer(Number(target.dataset.index));
   } else if (action === "set-self") {
+    const previousMemberId = trip.currentMemberId;
     trip.currentMemberId = target.dataset.member;
-    saveState();
+    if (!saveState()) {
+      trip.currentMemberId = previousMemberId;
+    }
     render();
   } else if (action === "delete-member") {
     deleteMember(target.dataset.member);
@@ -3836,6 +4757,14 @@ document.addEventListener("pointerdown", (event) => {
 }, true);
 
 $app.addEventListener("change", (event) => {
+  if (event.target.id === "export-include-images") {
+    state.exportIncludeImages = Boolean(event.target.checked);
+    return;
+  }
+  if (state.view === "tripForm") {
+    syncTripFormFromDom();
+    scheduleDraftSnapshot();
+  }
   const field = event.target.dataset.field;
   const expenseIndex = event.target.dataset.expense;
   if (field && expenseIndex !== undefined && state.draft?.expenses[Number(expenseIndex)]) {
@@ -3860,6 +4789,7 @@ $app.addEventListener("change", (event) => {
         detail.text = event.target.value;
       }
     }
+    scheduleDraftSnapshot();
     return;
   }
   if (state.view === "item" && state.draft) {
@@ -3886,6 +4816,9 @@ $app.addEventListener("change", (event) => {
     } else if (event.target.id === "transfer-time") {
       state.transferDraft.completedAt = fromDatetimeLocal(event.target.value);
     }
+  }
+  if (state.view === "item") {
+    scheduleDraftSnapshot();
   }
 });
 
@@ -3932,6 +4865,7 @@ $app.addEventListener("pointerdown", (event) => {
       state.draft.title = preset.dataset.value;
       document.getElementById("preset-row").style.display = "none";
       input.blur();
+      scheduleDraftSnapshot();
     }
   } else {
     const index = Number(preset.dataset.expense);
@@ -3942,6 +4876,7 @@ $app.addEventListener("pointerdown", (event) => {
       expense.subName = preset.dataset.value;
       document.getElementById(`sub-preset-${index}`).style.display = "none";
       input.blur();
+      scheduleDraftSnapshot();
     }
   }
 });
@@ -3985,18 +4920,29 @@ $app.addEventListener("input", (event) => {
   if (state.timePicker && event.target.id === "time-manual") {
     state.timePicker.manual = event.target.value;
   }
+  if (state.view === "tripForm") {
+    syncTripFormFromDom();
+  }
+  if (state.view === "item" || state.view === "tripForm") {
+    scheduleDraftSnapshot();
+  }
 });
 
 $app.addEventListener("change", async (event) => {
   if (event.target.id === "note-image-input" && event.target.files?.[0]) {
-    const blob = await processImageFile(event.target.files[0]);
-    const imageId = await saveImageBlob(blob);
     state.draft.noteImageIds = state.draft.noteImageIds || [];
     if (state.draft.noteImageIds.length >= 3) {
       toast("备注最多3张图片");
     } else {
-      state.draft.noteImageIds.push(imageId);
-      renderItemForm(true);
+      try {
+        const blob = await processImageFile(event.target.files[0]);
+        const imageId = await saveImageBlob(blob);
+        state.draft.noteImageIds.push(imageId);
+        renderItemForm(true);
+      } catch (error) {
+        console.warn("Failed to process note image", error);
+        toast("图片处理失败，请换一张图片");
+      }
     }
     event.target.value = "";
   }
@@ -4006,16 +4952,25 @@ $app.addEventListener("change", async (event) => {
     const expense = state.draft?.expenses[expenseIndex];
     const detail = (expense?.details || []).find((entry) => entry.id === detailId);
     if (expense && detail) {
-      const blob = await processImageFile(event.target.files[0]);
-      const imageId = await saveImageBlob(blob);
       if ((detail.imageIds || []).length >= 3) {
         toast("每行明细最多3张图片");
       } else {
-        detail.imageIds = detail.imageIds || [];
-        detail.imageIds.push(imageId);
-        renderItemForm(true);
+        try {
+          const blob = await processImageFile(event.target.files[0]);
+          const imageId = await saveImageBlob(blob);
+          detail.imageIds = detail.imageIds || [];
+          detail.imageIds.push(imageId);
+          renderItemForm(true);
+        } catch (error) {
+          console.warn("Failed to process detail image", error);
+          toast("图片处理失败，请换一张图片");
+        }
       }
     }
+    event.target.value = "";
+  }
+  if (event.target.id === "backup-file-input" && event.target.files?.[0]) {
+    await handleImportFile(event.target.files[0]);
     event.target.value = "";
   }
 });
@@ -4047,6 +5002,58 @@ $app.addEventListener("pointerdown", (event) => {
   window.addEventListener("pointerup", onItemDragEnd);
   window.addEventListener("pointercancel", onItemDragCancel);
 });
+
+if ($modalRoot) {
+  $modalRoot.addEventListener("click", (event) => {
+    const target = event.target.closest("[data-modal-action]");
+    if (!target) {
+      return;
+    }
+    const action = target.dataset.modalAction;
+    if (action === "restore-draft") {
+      restorePendingDraft();
+    } else if (action === "discard-draft") {
+      const draft = state.pendingDraft;
+      if (draft?.kind === "item") {
+        const trip = state.trips.find((entry) => entry.id === draft.tripId);
+        const sourceItem = trip?.items.find((item) => item.id === draft.data.id) || null;
+        discardUnsavedDraftImages(draft.data, sourceItem);
+      }
+      clearDraftSnapshot();
+      state.pendingDraft = null;
+      renderGlobalOverlays();
+    } else if (action === "update-now") {
+      const worker = pendingUpdateWorker;
+      pendingUpdateWorker = null;
+      reloadingForUpdate = true;
+      renderGlobalOverlays();
+      if (worker) {
+        worker.postMessage({ type: "SKIP_WAITING" });
+        window.setTimeout(() => {
+          if (reloadingForUpdate) {
+            window.location.reload();
+          }
+        }, 1500);
+      } else {
+        window.location.reload();
+      }
+    } else if (action === "update-later") {
+      pendingUpdateWorker = null;
+      renderGlobalOverlays();
+    } else if (action === "cancel-global-confirm") {
+      const isBackdrop = target.classList.contains("modal-backdrop");
+      if (isBackdrop && event.target !== target) {
+        return;
+      }
+      closeConfirmDialog();
+    } else if (action === "confirm-global-confirm") {
+      const callback = pendingConfirm?.onConfirm;
+      pendingConfirm = null;
+      renderGlobalOverlays();
+      callback?.();
+    }
+  });
+}
 
 function onItemDragMove(event) {
   if (!state.dragging) {
@@ -4091,6 +5098,14 @@ function finishItemDrag(cancelled) {
     const trip = currentTrip();
     const item = trip.items.find((entry) => entry.id === drag.itemId);
     if (item) {
+      const previousPlacement = {
+        anchorAfterId: item.anchorAfterId,
+        anchorBeforeId: item.anchorBeforeId,
+        gapLocked: item.gapLocked,
+        gapStartTime: item.gapStartTime,
+        gapEndTime: item.gapEndTime,
+        manualOrder: item.manualOrder
+      };
       const remaining = orderItemsForDay(trip, item.dayIndex)
         .filter((entry) => entry.id !== item.id);
       let insertionIndex = remaining.length;
@@ -4106,7 +5121,11 @@ function finishItemDrag(cancelled) {
       item.gapStartTime = null;
       item.gapEndTime = null;
       item.manualOrder = true;
-      saveState();
+      if (!saveState()) {
+        Object.assign(item, previousPlacement);
+        state.dragging = null;
+        return;
+      }
       state.dragMoved = true;
       window.setTimeout(() => {
         state.dragMoved = false;
@@ -4250,11 +5269,19 @@ function saveMemberModal() {
     if (!member) {
       return;
     }
+    const previousName = member.name;
     member.name = name;
+    if (!saveState()) {
+      member.name = previousName;
+      return;
+    }
   } else {
     trip.members.push({ id: uid(), name, isSelf: false });
+    if (!saveState()) {
+      trip.members.pop();
+      return;
+    }
   }
-  saveState();
   state.memberModal = null;
   renderMembers();
 }
@@ -4305,12 +5332,28 @@ function saveTripForm() {
       toast("新的日期范围无法容纳已有行程，请先调整行程日期");
       return;
     }
+    const previousTrip = {
+      name: trip.name,
+      startDate: trip.startDate,
+      endDate: trip.endDate,
+      members: JSON.parse(JSON.stringify(trip.members))
+    };
+    const previousActiveDay = state.activeDay;
     trip.name = form.name.trim();
     trip.startDate = form.startDate;
     trip.endDate = form.endDate;
     trip.members = form.members.map((member) => ({ ...member }));
     state.activeDay = Math.min(state.activeDay, newDays - 1);
-    saveState();
+    if (!saveState()) {
+      trip.name = previousTrip.name;
+      trip.startDate = previousTrip.startDate;
+      trip.endDate = previousTrip.endDate;
+      trip.members = previousTrip.members;
+      state.activeDay = previousActiveDay;
+      renderTripForm();
+      return;
+    }
+    clearDraftSnapshot();
     state.tripForm = null;
     state.modeInfoOpen = false;
     state.memberModal = null;
@@ -4330,11 +5373,18 @@ function saveTripForm() {
     items: [],
     completedTransfers: []
   };
+  const previousActiveTripId = state.activeTripId;
   state.trips.push(trip);
   state.activeTripId = trip.id;
   state.activeDay = 0;
   state.dayTabsScrollLeft = 0;
-  saveState();
+  if (!saveState()) {
+    state.trips.pop();
+    state.activeTripId = previousActiveTripId;
+    renderTripForm();
+    return;
+  }
+  clearDraftSnapshot();
   state.tripForm = null;
   state.modeInfoOpen = false;
   state.memberModal = null;
@@ -4348,23 +5398,77 @@ function createTrip() {
 
 function deleteMember(memberId) {
   const trip = currentTrip();
+  if (!trip) {
+    return;
+  }
   if (isMemberReferenced(trip, memberId)) {
     toast("该成员已有账单关联，不能删除");
     return;
   }
-  trip.members = trip.members.filter((member) => member.id !== memberId);
-  saveState();
-  renderMembers();
+  const index = trip.members.findIndex((member) => member.id === memberId);
+  if (index < 0) {
+    return;
+  }
+  openConfirmDialog({
+    title: "删除成员",
+    message: "确定删除这位成员吗？",
+    confirmLabel: "删除",
+    onConfirm: () => {
+      const removedMember = trip.members[index];
+      trip.members.splice(index, 1);
+      if (!saveState()) {
+        trip.members.splice(index, 0, removedMember);
+        renderMembers();
+        return;
+      }
+      renderMembers();
+    }
+  });
 }
 
-function registerServiceWorker() {
-  if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("./sw.js").catch((error) => console.warn("Service worker registration failed", error));
+async function registerServiceWorker() {
+  if (!("serviceWorker" in navigator)) {
+    return;
+  }
+  try {
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (reloadingForUpdate) {
+        reloadingForUpdate = false;
+        window.location.reload();
+      }
+    });
+    const registration = await navigator.serviceWorker.register("./sw.js");
+    const showUpdateIfReady = (worker) => {
+      if (worker && navigator.serviceWorker.controller) {
+        pendingUpdateWorker = worker;
+        renderGlobalOverlays();
+      }
+    };
+    if (registration.waiting) {
+      showUpdateIfReady(registration.waiting);
+    }
+    registration.addEventListener("updatefound", () => {
+      const worker = registration.installing;
+      if (!worker) {
+        return;
+      }
+      worker.addEventListener("statechange", () => {
+        if (worker.state === "installed" && navigator.serviceWorker.controller) {
+          showUpdateIfReady(worker);
+        }
+      });
+    });
+  } catch (error) {
+    console.warn("Service worker registration failed", error);
   }
 }
 
 async function init() {
-  loadState();
+  const loadResult = loadState();
+  if (loadResult.needsSave) {
+    saveState();
+  }
+  state.pendingDraft = loadDraftSnapshot();
   try {
     if (typeof createCore === "function") {
       core = await createCore({
@@ -4380,7 +5484,20 @@ async function init() {
     return;
   }
   render();
+  if (startupNotice) {
+    toast(startupNotice);
+    startupNotice = null;
+  }
   registerServiceWorker();
+  if (navigator.storage?.persist) {
+    navigator.storage.persist().catch(() => {});
+  }
 }
+
+window.addEventListener("pagehide", () => {
+  if (state.view === "item" || state.view === "tripForm") {
+    persistDraftSnapshot();
+  }
+});
 
 init();

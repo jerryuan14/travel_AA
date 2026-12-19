@@ -1914,6 +1914,50 @@ summary {
   padding: 6px 9px;
 }
 
+.data-page-note {
+  margin: -2px 0 10px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.export-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.export-option input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--primary);
+}
+
+.backup-summary {
+  display: grid;
+  gap: 6px;
+  padding-bottom: 14px;
+}
+
+.backup-summary p {
+  margin: 0;
+  line-height: 1.55;
+}
+
+.backup-summary .muted {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.import-actions {
+  display: grid;
+  gap: 10px;
+}
+
 .confirm-message {
   margin: 4px 0 16px;
   line-height: 1.6;
