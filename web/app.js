@@ -10,14 +10,14 @@ const BACKUP_FORMAT = "travel-aa-backup";
 const BACKUP_VERSION = 2;
 const IMAGE_EXPORT_WIDTH = 1080;
 const IMAGE_EXPORT_MAX_HEIGHT = 2400;
-const CORE_WASM_URL = "./core.wasm?v=22";
+const CORE_WASM_URL = "./core.wasm?v=23";
 
 const CATEGORIES = [
   { id: "play", name: "游玩", color: "#0f766e", icon: "mountain", presets: ["景点", "乐园", "演唱会", "展会", "KTV", "电影", "桌游", "电玩", "手工", "团建", "运动"], subPresets: ["门票", "观光车", "索道", "景区项目", "旅拍", "导览", "装备租赁", "停车"] },
   { id: "transport", name: "交通", color: "#2563eb", icon: "bus", presets: ["高铁", "飞机", "打车", "地铁", "公交", "自驾", "骑行", "轮渡"], subPresets: [] },
   { id: "food", name: "餐饮", color: "#d97706", icon: "food", presets: ["早餐", "午餐", "晚餐", "奶茶", "咖啡", "小吃", "夜宵", "下午茶"], subPresets: [] },
   { id: "shopping", name: "购物", color: "#db2777", icon: "bag", presets: ["饮料", "零食", "纪念品", "特产", "日用品", "服饰", "美妆", "彩票"], subPresets: [] },
-  { id: "hotel", name: "住宿", color: "#7c3aed", icon: "bed", presets: ["酒店", "民宿", "青旅", "露营"], subPresets: [] },
+  { id: "hotel", name: "住宿", color: "#7c3aed", icon: "house", presets: ["酒店", "民宿", "青旅", "露营"], subPresets: [] },
   { id: "other", name: "其他", color: "#64748b", icon: "grid", presets: [], subPresets: [] }
 ];
 
@@ -62,14 +62,14 @@ const SHORTCUT_ICON_MAPS = {
   },
   food: {
     presets: {
-      早餐: "breakfast",
-      午餐: "rice-bowl",
-      晚餐: "rice-bowl",
+      早餐: "food",
+      午餐: "food",
+      晚餐: "food",
       奶茶: "cup-straw",
       咖啡: "coffee",
       小吃: "skewer",
       夜宵: "skewer",
-      下午茶: "cake-triangle"
+      下午茶: "cake-square"
     },
     subPresets: {}
   },
@@ -88,9 +88,9 @@ const SHORTCUT_ICON_MAPS = {
   },
   hotel: {
     presets: {
-      酒店: "bed",
-      民宿: "bed",
-      青旅: "bunk-bed",
+      酒店: "house",
+      民宿: "house",
+      青旅: "house",
       露营: "tent"
     },
     subPresets: {}
@@ -144,10 +144,10 @@ const ICONS = {
   ferry: '<path d="M4 15 6 8h12l2 7-3 4H7Z"/><path d="M9 8V5h6v3M3 20c2 1 4 1 6 0s4-1 6 0 4 1 6 0"/>',
   breakfast: '<path d="M5 14a7 7 0 1 1 14 0c0 3-2 6-5 6H9c-2 0-4-3-4-6Z"/><circle cx="12" cy="13" r="2"/>',
   "rice-bowl": '<path d="M4 11h16a8 8 0 0 1-16 0Z"/><path d="M7 20h10M8 8c0-3 2-5 4-5s4 2 4 5"/>',
-  "cup-straw": '<path d="M6 8h12l-1 12H7Z"/><path d="M5 8h14M10 8l5-5M15 3h3"/>',
+  "cup-straw": '<path d="M7 9h10l-1 11H8Z"/><path d="M6.5 9h11M12.7 9 13.6 4"/><circle cx="10" cy="17" r="1"/><circle cx="13" cy="18" r="1"/><circle cx="14" cy="16" r="1"/>',
   coffee: '<path d="M4 9h13v6a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4Z"/><path d="M17 10h2a2 2 0 0 1 0 4h-2M7 4c0 2 1 2 1 4M11 4c0 2 1 2 1 4"/>',
-  skewer: '<path d="M5 19 19 5M8 16l-2-2M12 12l-2-2M16 8l-2-2"/>',
-  "cake-triangle": '<path d="M5 18 17 7l2 11Z"/><path d="M8 15h7M11 11l1 7"/>',
+  skewer: '<g transform="rotate(-35 12 12)"><path d="M2.5 12h19"/><rect x="5" y="8" width="4.3" height="8" rx="2"/><rect x="10" y="8" width="4.3" height="8" rx="2"/><rect x="15" y="8" width="4" height="8" rx="2"/></g>',
+  "cake-square": '<path d="M3 20h18"/><rect x="5" y="9" width="14" height="8" rx="1"/><path d="M5 12h14M5 15h14"/><path d="M5 9c1.5 1.2 3 1.2 4.5 0s3-1.2 4.5 0 3 1.2 4.5 0 2-.8 2.5-.5"/>',
   "water-bottle": '<path d="M9 3h6M10 3v3l-2 2v12h8V8l-2-2V3M9 11h6"/>',
   snack: '<path d="M5 11h14l-2 8H7Z"/><path d="M7 11a5 5 0 0 1 10 0M9 19v1M12 19v1M15 19v1"/>',
   gift: '<rect x="3" y="8" width="18" height="4"/><path d="M5 12v9h14v-9M12 8v13M12 8c-4-1-5-5-2-5s2 4 2 5ZM12 8c4-1 5-5 2-5s-2 4-2 5Z"/>',
@@ -173,7 +173,11 @@ const RASTER_ICONS = {
   ferry: "./icons/expense/ferry.png",
   "ferris-wheel": "./icons/expense/ferris-wheel.png",
   "sightseeing-car": "./icons/expense/sightseeing-car.png",
-  train: "./icons/expense/train.png"
+  train: "./icons/expense/train.png",
+  food: "./icons/expense/food.png",
+  microphone: "./icons/expense/microphone.png",
+  house: "./icons/expense/house.png",
+  plane: "./icons/expense/plane.png"
 };
 
 const state = {
@@ -2622,6 +2626,9 @@ function loadCanvasImage(source) {
 }
 
 function categoryCanvasIconSource(category) {
+  if (RASTER_ICONS[category.icon]) {
+    return RASTER_ICONS[category.icon];
+  }
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="${category.color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[category.icon] || ICONS.grid}</svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
@@ -6925,26 +6932,33 @@ $app.addEventListener("focusin", (event) => {
 });
 
 $app.addEventListener("focusout", (event) => {
+  const nextTarget = event.relatedTarget;
   if (event.target.id === "item-title") {
     const row = document.getElementById("preset-row");
-    if (row) {
+    if (row && !nextTarget?.closest?.("#preset-row")) {
       row.style.display = "none";
     }
   }
   if (event.target.dataset.subnameInput !== undefined) {
-    const row = document.getElementById(`sub-preset-${event.target.dataset.subnameInput}`);
-    if (row) {
+    const index = event.target.dataset.subnameInput;
+    const row = document.getElementById(`sub-preset-${index}`);
+    if (row && !nextTarget?.closest?.(`#sub-preset-${index}`)) {
       row.style.display = "none";
     }
   }
 });
 
 $app.addEventListener("pointerdown", (event) => {
-  const preset = event.target.closest('[data-action="set-title"], [data-action="set-subname"]');
+  const preset = event.target.closest(
+    '[data-action="set-title"], [data-action="set-subname"], [data-action="open-shortcut-editor"]'
+  );
   if (!preset) {
     return;
   }
   event.preventDefault();
+  if (preset.dataset.action === "open-shortcut-editor") {
+    return;
+  }
   if (preset.dataset.action === "set-title") {
     const input = document.getElementById("item-title");
     if (input) {

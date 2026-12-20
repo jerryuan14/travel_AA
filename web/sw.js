@@ -1,11 +1,11 @@
-const CACHE = "travel-aa-v22";
+const CACHE = "travel-aa-v23";
 const ASSETS = [
   "./",
   "./index.html",
-  "./style.css?v=22",
-  "./app.js?v=22",
-  "./core.js?v=22",
-  "./core.wasm?v=22",
+  "./style.css?v=23",
+  "./app.js?v=23",
+  "./core.js?v=23",
+  "./core.wasm?v=23",
   "./manifest.webmanifest",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
@@ -13,7 +13,11 @@ const ASSETS = [
   "./icons/expense/ferry.png",
   "./icons/expense/ferris-wheel.png",
   "./icons/expense/sightseeing-car.png",
-  "./icons/expense/train.png"
+  "./icons/expense/train.png",
+  "./icons/expense/food.png",
+  "./icons/expense/microphone.png",
+  "./icons/expense/house.png",
+  "./icons/expense/plane.png"
 ];
 
 self.addEventListener("install", (event) => {
