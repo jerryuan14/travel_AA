@@ -10,15 +10,15 @@ const BACKUP_FORMAT = "travel-aa-backup";
 const BACKUP_VERSION = 2;
 const IMAGE_EXPORT_WIDTH = 1080;
 const IMAGE_EXPORT_MAX_HEIGHT = 2400;
-const CORE_WASM_URL = "./core.wasm?v=23";
+const CORE_WASM_URL = "./core.wasm?v=24";
 
 const CATEGORIES = [
-  { id: "play", name: "游玩", color: "#0f766e", icon: "mountain", presets: ["景点", "乐园", "演唱会", "展会", "KTV", "电影", "桌游", "电玩", "手工", "团建", "运动"], subPresets: ["门票", "观光车", "索道", "景区项目", "旅拍", "导览", "装备租赁", "停车"] },
-  { id: "transport", name: "交通", color: "#2563eb", icon: "bus", presets: ["高铁", "飞机", "打车", "地铁", "公交", "自驾", "骑行", "轮渡"], subPresets: [] },
-  { id: "food", name: "餐饮", color: "#d97706", icon: "food", presets: ["早餐", "午餐", "晚餐", "奶茶", "咖啡", "小吃", "夜宵", "下午茶"], subPresets: [] },
-  { id: "shopping", name: "购物", color: "#db2777", icon: "bag", presets: ["饮料", "零食", "纪念品", "特产", "日用品", "服饰", "美妆", "彩票"], subPresets: [] },
-  { id: "hotel", name: "住宿", color: "#7c3aed", icon: "house", presets: ["酒店", "民宿", "青旅", "露营"], subPresets: [] },
-  { id: "other", name: "其他", color: "#64748b", icon: "grid", presets: [], subPresets: [] }
+  { id: "play", name: "游玩", color: "#738fbd", icon: "category-play", presets: ["景点", "乐园", "演唱会", "展会", "KTV", "电影", "桌游", "电玩", "手工", "团建", "运动"], subPresets: ["门票", "观光车", "索道", "景区项目", "旅拍", "导览", "装备租赁", "停车"] },
+  { id: "transport", name: "交通", color: "#2563eb", icon: "category-transport", presets: ["高铁", "飞机", "打车", "地铁", "公交", "自驾", "骑行", "轮渡"], subPresets: [] },
+  { id: "food", name: "餐饮", color: "#d97706", icon: "category-food", presets: ["早餐", "午餐", "晚餐", "奶茶", "咖啡", "小吃", "夜宵", "下午茶"], subPresets: [] },
+  { id: "shopping", name: "购物", color: "#db2777", icon: "category-shopping", presets: ["饮料", "零食", "纪念品", "特产", "日用品", "服饰", "美妆", "彩票"], subPresets: [] },
+  { id: "hotel", name: "住宿", color: "#7c3aed", icon: "category-hotel", presets: ["酒店", "民宿", "青旅", "露营"], subPresets: [] },
+  { id: "other", name: "其他", color: "#64748b", icon: "category-other", presets: [], subPresets: [] }
 ];
 
 const SHORTCUT_ICON_MAPS = {
@@ -101,7 +101,7 @@ const SHORTCUT_ICON_MAPS = {
   }
 };
 
-const MEMBER_COLORS = ["#0f766e", "#2563eb", "#d97706", "#db2777", "#7c3aed", "#0891b2"];
+const MEMBER_COLORS = ["#738fbd", "#738fbd", "#738fbd", "#738fbd", "#738fbd", "#738fbd"];
 
 const ICONS = {
   back: '<path d="m15 18-6-6 6-6"/>',
@@ -113,6 +113,12 @@ const ICONS = {
   check: '<path d="M20 6 9 17l-5-5"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',
+  "category-play": '<path d="M3 19 9 8l3 5 2.5-4L21 19Z"/><path d="m8 13 1 1 1-1"/>',
+  "category-transport": '<rect x="4.5" y="3" width="15" height="15" rx="2.2"/><path d="M4.5 5.4h15M4.5 12.4h15"/><path d="M4.5 5.6H3.6a1 1 0 0 0-1 1v1.6a1 1 0 0 0 1 1h.9M19.5 5.6h.9a1 1 0 0 1 1 1v1.6a1 1 0 0 1-1 1h-.9"/><circle cx="8" cy="15.2" r="1"/><circle cx="16" cy="15.2" r="1"/><path d="M6.7 18v1.1a1.9 1.9 0 0 0 3.8 0V18M13.5 18v1.1a1.9 1.9 0 0 0 3.8 0V18"/>',
+  "category-food": '<path d="M4 3v5a2.5 2.5 0 0 0 5 0V3M6.5 3v5.5M6.5 10.5V21"/><path d="M19.5 15V3a5 5 0 0 0-5 5v5.5c0 .8.7 1.5 1.5 1.5h4M19.5 15v6"/>',
+  "category-shopping": '<path d="M4.8 8h14.4l1 12.4H3.8L4.8 8Z"/><path d="M8 12V6.8a4 4 0 0 1 8 0V12"/><circle cx="8" cy="12" r=".9" fill="currentColor" stroke="none"/><circle cx="16" cy="12" r=".9" fill="currentColor" stroke="none"/>',
+  "category-hotel": '<path d="m3 11 9-8 9 8"/><path d="M5 10v10h14V10M9 20v-6h6v6"/>',
+  "category-other": '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',
   mountain: '<path d="m8 3 4 8 5-5 5 15H2L8 3z"/>',
   car: '<path d="M5 11 6.5 6.5A2 2 0 0 1 8.4 5h7.2a2 2 0 0 1 1.9 1.5L19 11"/><path d="M4 11h16a1 1 0 0 1 1 1v4h-2v2H5v-2H3v-4a1 1 0 0 1 1-1z"/><path d="M7 15h.01M17 15h.01"/>',
   bus: '<rect x="4" y="3" width="16" height="15" rx="2"/><path d="M4 10h16M7 7h10M8 18v2M16 18v2"/><circle cx="8" cy="14" r="1"/><circle cx="16" cy="14" r="1"/>',
@@ -1897,7 +1903,6 @@ function renderImageExportModal(modal) {
             <span>第 ${index + 1} / ${pages.length} 页</span>
             <button class="btn ghost" data-action="next-export-image" ${index === pages.length - 1 ? "disabled" : ""}>下一页</button>
           </div>` : ""}
-        <p class="data-page-note export-preview-note">图片包含行程和AA结算摘要，不能重新导入。</p>
         <div class="row confirm-actions">
           <button class="btn ghost grow" data-action="close-export-modal">关闭</button>
           <button class="btn primary grow" data-action="${pages.length > 1 && !canShareAll ? "save-export-image" : "share-export-image"}">${primaryLabel}</button>
@@ -2629,7 +2634,7 @@ function categoryCanvasIconSource(category) {
   if (RASTER_ICONS[category.icon]) {
     return RASTER_ICONS[category.icon];
   }
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="${category.color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[category.icon] || ICONS.grid}</svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="#6d8ebb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[category.icon] || ICONS.grid}</svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
@@ -2670,7 +2675,7 @@ async function buildTripImagePages(trip, exportedAt = new Date()) {
   const maxHeight = IMAGE_EXPORT_MAX_HEIGHT;
   const margin = 64;
   const contentWidth = width - margin * 2;
-  const footerReserve = 118;
+  const footerReserve = 74;
   const iconImages = await loadCategoryCanvasIcons();
   const pages = [];
   let page = null;
@@ -2687,17 +2692,11 @@ async function buildTripImagePages(trip, exportedAt = new Date()) {
   }
 
   function drawFirstPageHeader() {
-    page.context.fillStyle = "#0f766e";
+    page.context.fillStyle = "#738fbd";
     page.context.fillRect(0, 0, width, 18);
-    fillRoundRect(page.context, margin, 58, 154, 46, 23, "#0f766e");
-    page.context.fillStyle = "#ffffff";
-    page.context.font = canvasFont(24, 700);
-    page.context.textAlign = "center";
-    page.context.fillText("旅行AA", margin + 77, 68);
-    page.context.textAlign = "left";
 
     const titleLines = wrapCanvasText(page.context, trip.name || "旅行", contentWidth, canvasFont(56, 800));
-    page.y = 132;
+    page.y = margin;
     page.context.fillStyle = "#17202a";
     page.context.font = canvasFont(56, 800);
     for (const line of titleLines) {
@@ -2706,7 +2705,7 @@ async function buildTripImagePages(trip, exportedAt = new Date()) {
     }
     page.y += 4;
 
-    const meta = `${formatDate(trip.startDate)} - ${formatDate(trip.endDate)} · ${trip.members.length}人 · ${tripModeLabel(trip.mode)}`;
+    const meta = `${formatDate(trip.startDate)} - ${formatDate(trip.endDate)}`;
     page.context.fillStyle = "#475569";
     page.context.font = canvasFont(28, 600);
     page.context.fillText(meta, margin, page.y);
@@ -2731,16 +2730,11 @@ async function buildTripImagePages(trip, exportedAt = new Date()) {
   }
 
   function drawContinuationHeader() {
-    page.context.fillStyle = "#0f766e";
-    page.context.font = canvasFont(24, 800);
-    page.context.fillText("旅行AA", margin, margin);
-    page.context.fillStyle = "#475569";
-    page.context.font = canvasFont(24, 600);
     const title = trip.name || "旅行";
     const clipped = title.length > 20 ? `${title.slice(0, 20)}…` : title;
-    page.context.textAlign = "right";
-    page.context.fillText(clipped, width - margin, margin);
-    page.context.textAlign = "left";
+    page.context.fillStyle = "#17202a";
+    page.context.font = canvasFont(24, 800);
+    page.context.fillText(clipped, margin, margin);
     page.context.strokeStyle = "#dbe4ee";
     page.context.lineWidth = 2;
     page.context.beginPath();
@@ -2791,7 +2785,7 @@ async function buildTripImagePages(trip, exportedAt = new Date()) {
 
   function drawSectionTitle(title) {
     ensureSpace(76);
-    fillRoundRect(page.context, margin, page.y + 5, 8, 38, 4, "#0f766e");
+    fillRoundRect(page.context, margin, page.y + 5, 8, 38, 4, "#738fbd");
     page.context.fillStyle = "#17202a";
     page.context.font = canvasFont(40, 800);
     page.context.fillText(title, margin + 24, page.y);
@@ -2825,7 +2819,7 @@ async function buildTripImagePages(trip, exportedAt = new Date()) {
     }
     hasAnyItem = true;
     ensureSpace(82);
-    page.context.fillStyle = "#0f766e";
+    page.context.fillStyle = "#738fbd";
     page.context.font = canvasFont(31, 800);
     page.context.fillText(formatDay(date, dayIndex), margin, page.y);
     page.y += 54;
@@ -2850,7 +2844,7 @@ async function buildTripImagePages(trip, exportedAt = new Date()) {
       const itemPageCount = pages.length;
       ensureSpace(126);
       if (pages.length > itemPageCount) {
-        page.context.fillStyle = "#0f766e";
+        page.context.fillStyle = "#738fbd";
         page.context.font = canvasFont(25, 800);
         page.context.fillText(formatDay(date, dayIndex), margin, page.y);
         page.y += 42;
@@ -2906,7 +2900,7 @@ async function buildTripImagePages(trip, exportedAt = new Date()) {
           x: titleX,
           lineHeight: 36,
           font: 24,
-          color: "#0f766e",
+          color: "#738fbd",
           weight: 600
         });
       }
@@ -2925,7 +2919,7 @@ async function buildTripImagePages(trip, exportedAt = new Date()) {
   }
 
   page.y += 22;
-  drawSectionTitle("AA结算");
+  drawSectionTitle("结算");
   const result = analyzeTripForSettlement(trip);
   const paidTotal = Number(result.paidTotalCents);
   if (paidTotal <= 0) {
@@ -2939,8 +2933,8 @@ async function buildTripImagePages(trip, exportedAt = new Date()) {
       shouldPayCents.push(Number(result.shouldPayCents.get(index)));
       remainingNetCents.push(Number(result.remainingNetCents.get(index)));
     }
-    fillRoundRect(page.context, margin, page.y, contentWidth, 116, 18, "#0f766e");
-    page.context.fillStyle = "#d1fae5";
+    fillRoundRect(page.context, margin, page.y, contentWidth, 116, 18, "#738fbd");
+    page.context.fillStyle = "#ffffff";
     page.context.font = canvasFont(25, 600);
     page.context.fillText("已支付总额", margin + 26, page.y + 22);
     page.context.fillStyle = "#ffffff";
@@ -2983,7 +2977,7 @@ async function buildTripImagePages(trip, exportedAt = new Date()) {
         : remaining < 0
           ? `待付 ¥${fmtYuan(-remaining)}`
           : "已结清";
-      page.context.fillStyle = remaining > 0 ? "#0f766e" : remaining < 0 ? "#dc2626" : "#15803d";
+      page.context.fillStyle = remaining > 0 ? "#738fbd" : remaining < 0 ? "#c98238" : "#17202a";
       page.context.font = canvasFont(23, 700);
       page.context.textAlign = "right";
       page.context.fillText(remainingText, x + cardWidth - 20, y + 72);
@@ -3024,7 +3018,7 @@ async function buildTripImagePages(trip, exportedAt = new Date()) {
           margin + 22,
           page.y + 17
         );
-        page.context.fillStyle = "#0f766e";
+        page.context.fillStyle = "#738fbd";
         page.context.font = canvasFont(29, 800);
         page.context.textAlign = "right";
         page.context.fillText(
@@ -3042,9 +3036,10 @@ async function buildTripImagePages(trip, exportedAt = new Date()) {
   const blobs = [];
   for (let index = 0; index < pages.length; index++) {
     const draft = pages[index];
+    const bottomSpace = totalPages > 1 ? 56 : 34;
     const finalHeight = Math.min(
       maxHeight,
-      Math.max(760, Math.ceil((draft.y + 98) / 2) * 2)
+      Math.max(760, Math.ceil((draft.y + bottomSpace) / 2) * 2)
     );
     const finalCanvas = document.createElement("canvas");
     finalCanvas.width = width;
@@ -3052,26 +3047,17 @@ async function buildTripImagePages(trip, exportedAt = new Date()) {
     const context = finalCanvas.getContext("2d");
     context.drawImage(draft.canvas, 0, 0, width, finalHeight, 0, 0, width, finalHeight);
     context.textBaseline = "top";
-    context.strokeStyle = "#dbe4ee";
-    context.lineWidth = 2;
-    context.beginPath();
-    context.moveTo(margin, finalHeight - 70);
-    context.lineTo(width - margin, finalHeight - 70);
-    context.stroke();
-    context.fillStyle = "#64748b";
-    context.font = canvasFont(22);
-    context.fillText(
-      `由旅行AA生成 · 内容为 ${formatExportTime(exportedAt)} 的快照`,
-      margin,
-      finalHeight - 48
-    );
-    context.textAlign = "right";
-    context.fillText(
-      `第 ${index + 1} / ${totalPages} 页`,
-      width - margin,
-      finalHeight - 48
-    );
-    context.textAlign = "left";
+    if (totalPages > 1) {
+      context.fillStyle = "#64748b";
+      context.font = canvasFont(22);
+      context.textAlign = "right";
+      context.fillText(
+        `第 ${index + 1} / ${totalPages} 页`,
+        width - margin,
+        finalHeight - 42
+      );
+      context.textAlign = "left";
+    }
     blobs.push(await canvasToBlob(finalCanvas));
   }
   return blobs;
@@ -3701,12 +3687,8 @@ function renderTrip(preserveScroll = false) {
               <button class="trip-title-button" data-action="edit-trip">${escapeHtml(trip.name)}</button>
               <button class="mode-chip ${trip.mode === "record" ? "record" : "plan"}" data-action="change-mode">${trip.mode === "record" ? "记账模式" : "计划模式"}</button>
             </div>
-            <div class="trip-date">${escapeHtml(formatDate(trip.startDate))} - ${escapeHtml(formatDate(trip.endDate))}</div>
           </div>
           <div class="trip-hero-right">
-            <button class="member-avatar-stack" data-action="open-members" aria-label="成员管理">
-              ${trip.members.map((member, index) => `<span class="avatar" style="background:${memberColor(index)};z-index:${trip.members.length - index}">${escapeHtml(member.name.slice(0, 1))}</span>`).join("")}
-            </button>
             <button class="btn primary quick-settle" data-action="open-settlement">${icon("wallet", 16)} 快速算账</button>
           </div>
         </section>
@@ -3944,7 +3926,7 @@ function renderShortcutEditorModal() {
           <button class="icon-btn" data-action="cancel-shortcut-editor" aria-label="关闭">${icon("x", 20)}</button>
         </div>
         <div class="modal-divider"></div>
-        <div class="segmented shortcut-scope-control">
+        <div class="segmented shortcut-scope-control" data-active-index="${editor.scope === "global" ? "1" : "0"}">
           <button class="${editor.scope === "trip" ? "active" : ""}" data-action="set-shortcut-scope" data-scope="trip">仅应用到此旅行</button>
           <button class="${editor.scope === "global" ? "active" : ""}" data-action="set-shortcut-scope" data-scope="global">应用到全部旅行</button>
         </div>
@@ -4386,7 +4368,7 @@ function renderExpenseEditor(trip, draft, expense, index, isPlay) {
   const customSection = splitMode === "custom" ? `
     <div class="expense-setting-section custom-split-section">
       <div class="expense-setting-label">填写方式</div>
-      <div class="segmented custom-input-mode-control">
+      <div class="segmented custom-input-mode-control" data-active-index="${customInputMode === "ratio" ? "1" : "0"}">
         <button class="${customInputMode === "amount" ? "active" : ""}" data-action="set-custom-input-mode" data-expense="${index}" data-mode="amount">金额</button>
         <button class="${customInputMode === "ratio" ? "active" : ""}" data-action="set-custom-input-mode" data-expense="${index}" data-mode="ratio">比例</button>
       </div>
@@ -4401,11 +4383,11 @@ function renderExpenseEditor(trip, draft, expense, index, isPlay) {
       <div id="split-summary-${index}" class="split-summary ${summaryNeedsAttention ? "negative" : ""}">${escapeHtml(expenseSplitSummaryText(trip, expense))}</div>
     </div>
   ` : "";
-  const statusControl = `<div class="segmented">
+  const statusControl = `<div class="segmented" data-active-index="${expense.status === "unpaid" ? "1" : "0"}">
     <button class="${expense.status === "paid" ? "active" : ""}" data-action="set-status" data-expense="${index}" data-status="paid">已支付</button>
     <button class="${expense.status === "unpaid" ? "active" : ""}" data-action="set-status" data-expense="${index}" data-status="unpaid">未支付</button>
   </div>`;
-  const pricingControl = `<div class="segmented">
+  const pricingControl = `<div class="segmented" data-active-index="${expense.amountMode === "perPerson" ? "1" : "0"}">
     <button class="${expense.amountMode === "total" ? "active" : ""}" data-action="set-mode" data-expense="${index}" data-mode="total">总价</button>
     <button class="${expense.amountMode === "perPerson" ? "active" : ""}" data-action="set-mode" data-expense="${index}" data-mode="perPerson">人均</button>
   </div>`;
@@ -4450,7 +4432,7 @@ function renderExpenseEditor(trip, draft, expense, index, isPlay) {
         <span>分摊方式</span>
         <button class="icon-btn info-btn" data-action="open-split-mode-info" aria-label="分摊方式说明" title="分摊方式说明">${icon("info", 16)}</button>
       </div>
-      <div class="segmented split-mode-control">
+      <div class="segmented split-mode-control" data-active-index="${splitMode === "custom" ? "1" : "0"}">
         <button class="${splitMode === "equal" ? "active" : ""}" data-action="set-split-mode" data-expense="${index}" data-mode="equal">均摊</button>
         <button class="${splitMode === "custom" ? "active" : ""}" data-action="set-split-mode" data-expense="${index}" data-mode="custom">自定义</button>
       </div>
@@ -4909,7 +4891,7 @@ function renderSettlement() {
       ? `<span class="positive">待收 ${fmtYuan(remaining)}</span>`
       : remaining < 0
         ? `<span class="negative">待付 ${fmtYuan(-remaining)}</span>`
-        : `<span class="positive">已结清</span>`;
+        : `<strong>已结清</strong>`;
 
     const pairSections = pairwise
       .filter((entry) => entry.memberA === memberIndex || entry.memberB === memberIndex)
@@ -4945,7 +4927,7 @@ function renderSettlement() {
           if (!pairHasDirectBill(trip, memberIndex, otherIndex) && !hasDirectTransfer) {
             return "";
           }
-          lineText = `<span class="positive">与${escapeHtml(other.name)}已结清</span>`;
+          lineText = `<span class="settled-text">与${escapeHtml(other.name)}已结清</span>`;
         }
         const expanded = state.expandedSettlementPairKey === pairKey;
         const bills = [];
@@ -5032,7 +5014,7 @@ function renderSettlement() {
           <div><span>已支付</span><strong>${fmtYuan(paidCents[memberIndex])}</strong></div>
           <div><span>总剩余</span>${totalText}</div>
         </div>
-        <div class="pair-balance-list">${pairSections || `<span class="muted">暂无双方待结</span>`}</div>
+        <div class="pair-balance-list">${pairSections || `<span class="settled-text">暂无双方待结</span>`}</div>
       </div>`;
   }).join("");
 
@@ -5047,7 +5029,7 @@ function renderSettlement() {
         <div class="form-block">
           <label class="form-label">剩余待结</label>
           ${memberRows}
-          ${settled ? `<div class="empty">已结清</div>` : ""}
+          ${settled ? `<div class="settled-summary">已结清</div>` : ""}
         </div>
         ${trip.members.length > 1 ? `<button class="btn primary block" data-action="new-transfer">${icon("plus", 17)} 添加转账</button>` : ""}
       </main>
@@ -5171,7 +5153,7 @@ function renderTransferModal() {
         </div>
         <div class="form-block">
           <label class="form-label">金额</label>
-          <div class="segmented">
+          <div class="segmented" data-active-index="${modal.amountMode === "all" ? "0" : modal.amountMode === "custom" ? "1" : ""}">
             <button class="${modal.amountMode === "all" ? "active" : ""}" data-action="transfer-amount-mode" data-mode="all">全部待转金额</button>
             <button class="${modal.amountMode === "custom" ? "active" : ""}" data-action="transfer-amount-mode" data-mode="custom">自定义金额</button>
           </div>
@@ -5206,7 +5188,7 @@ function renderStatusSheet() {
           <strong>${escapeHtml(name)}</strong>
           <div class="muted">${escapeHtml(amountText)} · ${escapeHtml(expenseMetaText(trip, expense))}</div>
         </div>
-        <div class="segmented">
+        <div class="segmented" data-active-index="${expense.status === "unpaid" ? "1" : "0"}">
           <button class="${expense.status === "paid" ? "active" : ""}" data-action="toggle-status-sheet" data-expense="${index}" data-status="paid">已支付</button>
           <button class="${expense.status === "unpaid" ? "active" : ""}" data-action="toggle-status-sheet" data-expense="${index}" data-status="unpaid">未支付</button>
         </div>
@@ -5240,7 +5222,7 @@ function renderStatusModal() {
       <div class="status-modal-expense">
         <div class="status-modal-title"><strong>${escapeHtml(name)}</strong><span>${escapeHtml(price)}</span></div>
         <div class="modal-meta">${escapeHtml(expenseMetaText(trip, expense))}</div>
-        <div class="segmented">
+        <div class="segmented" data-active-index="${status === "unpaid" ? "1" : "0"}">
           <button class="${status === "paid" ? "active" : ""}" data-action="status-modal-option" data-expense="${expense.id}" data-status="paid">已支付</button>
           <button class="${status === "unpaid" ? "active" : ""}" data-action="status-modal-option" data-expense="${expense.id}" data-status="unpaid">未支付</button>
         </div>
@@ -5282,7 +5264,7 @@ function renderModeModal() {
       <div class="status-modal-expense">
         <div class="status-modal-title"><strong>${escapeHtml(name)}</strong><span>${escapeHtml(price)}</span></div>
         <div class="modal-meta">${escapeHtml(expenseMetaText(trip, expense))}</div>
-        <div class="segmented">
+        <div class="segmented" data-active-index="${nextStatus === "unpaid" ? "1" : "0"}">
           <button class="${nextStatus === "paid" ? "active" : ""}" data-action="mode-modal-status" data-expense="${expense.id}" data-status="paid">已支付</button>
           <button class="${nextStatus === "unpaid" ? "active" : ""}" data-action="mode-modal-status" data-expense="${expense.id}" data-status="unpaid">未支付</button>
         </div>
@@ -6045,6 +6027,32 @@ $app.addEventListener("click", (event) => {
     return;
   }
   const action = target.dataset.action;
+  const segmentedControl = target.closest(".segmented");
+  if (segmentedControl &&
+      target.tagName === "BUTTON" &&
+      !target.dataset.segmentedReplay &&
+      !target.classList.contains("active") &&
+      segmentedControl.dataset.animating !== "true") {
+    const buttons = [...segmentedControl.children].filter((child) => child.tagName === "BUTTON");
+    const nextIndex = buttons.indexOf(target);
+    if (buttons.length === 2 && nextIndex >= 0) {
+      segmentedControl.dataset.activeIndex = String(nextIndex);
+      segmentedControl.dataset.animating = "true";
+      buttons.forEach((button, index) => {
+        button.classList.toggle("active", index === nextIndex);
+      });
+      target.dataset.segmentedReplay = "true";
+      window.setTimeout(() => {
+        if (target.isConnected) {
+          target.click();
+        }
+      }, 200);
+      return;
+    }
+  }
+  if (target.dataset.segmentedReplay) {
+    delete target.dataset.segmentedReplay;
+  }
   const trip = currentTrip();
 
   if (action === "open-shortcut-editor") {
