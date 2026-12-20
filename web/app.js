@@ -10,7 +10,7 @@ const BACKUP_FORMAT = "travel-aa-backup";
 const BACKUP_VERSION = 2;
 const IMAGE_EXPORT_WIDTH = 1080;
 const IMAGE_EXPORT_MAX_HEIGHT = 2400;
-const CORE_WASM_URL = "./core.wasm?v=21";
+const CORE_WASM_URL = "./core.wasm?v=22";
 
 const CATEGORIES = [
   { id: "play", name: "游玩", color: "#0f766e", icon: "mountain", presets: ["景点", "乐园", "演唱会", "展会", "KTV", "电影", "桌游", "电玩", "手工", "团建", "运动"], subPresets: ["门票", "观光车", "索道", "景区项目", "旅拍", "导览", "装备租赁", "停车"] },
@@ -168,6 +168,14 @@ const ICONS = {
   text: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/>'
 };
 
+const RASTER_ICONS = {
+  subway: "./icons/expense/subway.png",
+  ferry: "./icons/expense/ferry.png",
+  "ferris-wheel": "./icons/expense/ferris-wheel.png",
+  "sightseeing-car": "./icons/expense/sightseeing-car.png",
+  train: "./icons/expense/train.png"
+};
+
 const state = {
   trips: [],
   activeTripId: null,
@@ -223,6 +231,9 @@ const $toast = document.getElementById("toast");
 const $modalRoot = document.getElementById("global-modal-root");
 
 function icon(name, size = 20) {
+  if (RASTER_ICONS[name]) {
+    return `<img class="raster-icon" src="${RASTER_ICONS[name]}" width="${size}" height="${size}" alt="" aria-hidden="true" />`;
+  }
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`;
 }
 
