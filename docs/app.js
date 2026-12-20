@@ -10,7 +10,7 @@ const BACKUP_FORMAT = "travel-aa-backup";
 const BACKUP_VERSION = 2;
 const IMAGE_EXPORT_WIDTH = 1080;
 const IMAGE_EXPORT_MAX_HEIGHT = 2400;
-const CORE_WASM_URL = "./core.wasm?v=26";
+const CORE_WASM_URL = "./core.wasm?v=27";
 
 const CATEGORIES = [
   { id: "play", name: "游玩", color: "#738fbd", icon: "category-play", presets: ["景点", "乐园", "演唱会", "展会", "KTV", "电影", "桌游", "电玩", "手工", "团建", "运动"], subPresets: ["门票", "观光车", "索道", "景区项目", "旅拍", "导览", "装备租赁", "停车"] },
@@ -201,6 +201,7 @@ const state = {
   expandedSettlementMemberId: null,
   expandedSettlementPairKey: null,
   expandedItemId: null,
+  imageViewerId: null,
   tripForm: null,
   modeInfoOpen: false,
   memberModal: null,
@@ -780,7 +781,7 @@ function expenseDisplayMemberIds(trip, expense) {
 function expensePriceText(expense, status, detailedPerPerson = false) {
   const totalCents = expenseTotal(expense);
   if (totalCents <= 0) {
-    return status === "paid" ? "免费" : "待定";
+    return status === "paid" ? "免费" : "0.00元";
   }
   const mode = expenseSplitMode(expense);
   if (mode === "custom") {
@@ -799,10 +800,11 @@ function expensePriceText(expense, status, detailedPerPerson = false) {
 function expenseMetaText(trip, expense) {
   const payer = memberName(trip, expense.payerId);
   const mode = expenseSplitMode(expense);
+  const payerText = expenseTotal(expense) > 0 ? `${payer}支付 · ` : "";
   if (mode === "custom") {
-    return `${payer}支付 · ${(expense.participantIds || []).length}人自定义`;
+    return `${payerText}${(expense.participantIds || []).length}人自定义`;
   }
-  return `${payer}支付 · ${(expense.participantIds || []).length}人分摊`;
+  return `${payerText}${(expense.participantIds || []).length}人分摊`;
 }
 
 function expenseSplitSummaryText(trip, expense) {
@@ -1442,12 +1444,11 @@ function render() {
   } else if (state.view === "dataTransfer") {
     renderDataTransfer();
   }
-  hydrateImages();
   renderGlobalOverlays();
 }
 
-function hydrateImages() {
-  document.querySelectorAll("img[data-image-id]").forEach((image) => {
+function hydrateImages(root = document) {
+  root.querySelectorAll("img[data-image-id]").forEach((image) => {
     const id = image.dataset.imageId;
     if (id) {
       loadImageBlob(id).then((blob) => {
@@ -1457,6 +1458,8 @@ function hydrateImages() {
           }
           image.src = URL.createObjectURL(blob);
         }
+      }).catch((error) => {
+        console.warn("Failed to load image", id, error);
       });
     }
   });
@@ -1601,19 +1604,38 @@ function renderConfirmModal() {
     </div>`;
 }
 
+function renderImageViewerModal() {
+  if (!state.imageViewerId) {
+    return "";
+  }
+  return `
+    <div class="modal-backdrop image-viewer-backdrop" data-modal-action="close-image-viewer" role="dialog" aria-modal="true" aria-label="图片预览">
+      <button class="icon-btn image-viewer-close" data-modal-action="close-image-viewer" aria-label="关闭图片预览">${icon("x", 22)}</button>
+      <img class="image-viewer-img" data-image-id="${escapeHtml(state.imageViewerId)}" alt="放大图片" />
+    </div>`;
+}
+
 function renderGlobalOverlays() {
   if (!$modalRoot) {
     return;
   }
+  $modalRoot.querySelectorAll("img[data-image-id]").forEach((image) => {
+    if (image.src && image.src.startsWith("blob:")) {
+      URL.revokeObjectURL(image.src);
+    }
+  });
   if (state.pendingDraft) {
     $modalRoot.innerHTML = renderDraftRecoveryModal();
   } else if (pendingUpdateWorker) {
     $modalRoot.innerHTML = renderUpdateModal();
   } else if (pendingConfirm) {
     $modalRoot.innerHTML = renderConfirmModal();
+  } else if (state.imageViewerId) {
+    $modalRoot.innerHTML = renderImageViewerModal();
   } else {
     $modalRoot.innerHTML = "";
   }
+  hydrateImages($modalRoot);
 }
 
 function openConfirmDialog(options) {
@@ -3806,6 +3828,7 @@ function renderTrip(preserveScroll = false) {
     state.centerActiveDay = false;
     requestAnimationFrame(() => scrollActiveDayIntoView(true));
   }
+  hydrateImages($app);
 }
 
 function renderItemCard(trip, item) {
@@ -3829,15 +3852,17 @@ function renderItemCard(trip, item) {
         ? `${fmtYuan(totalCents)}元`
         : expense.status === "paid"
           ? "免费"
-          : "待定";
+          : "0.00元";
       const perPersonText = splitMode === "equal"
         ? totalCents > 0
           ? `${fmtYuan(perPerson)}元/人`
-          : expense.status === "paid"
-            ? "免费"
-            : "待定"
+          : ""
         : "自定义";
-      const payerText = expense.payerId ? `${memberName(trip, expense.payerId)}支付` : "未设置支付";
+      const payerText = totalCents > 0
+        ? expense.payerId
+          ? `${memberName(trip, expense.payerId)}支付`
+          : "未设置支付"
+        : "";
       const showSubName = category.id === "play" && Boolean(expense.subName?.trim());
       const displayMemberIds = expenseDisplayMemberIds(trip, expense);
       const allParticipating = showMultiMember &&
@@ -3869,8 +3894,8 @@ function renderItemCard(trip, item) {
                 <span>${escapeHtml(expense.subName.trim())}</span>
               </span>` : ""}
             ${participation}
-            ${showMultiMember ? `<span class="expense-per-person">${escapeHtml(perPersonText)}</span>` : ""}
-            ${showMultiMember ? `<span class="expense-payer">${escapeHtml(payerText)}</span>` : ""}
+            ${showMultiMember && perPersonText ? `<span class="expense-per-person">${escapeHtml(perPersonText)}</span>` : ""}
+            ${showMultiMember && payerText ? `<span class="expense-payer">${escapeHtml(payerText)}</span>` : ""}
           </div>
           <span class="expense-total">${escapeHtml(amountText)}</span>
         </div>`;
@@ -4267,6 +4292,7 @@ function renderItemForm(preserveScroll = false) {
   } else {
     requestAnimationFrame(() => handlePendingAmountFlash(draft));
   }
+  hydrateImages($app);
 }
 
 function participantSummaryText(trip, expense) {
@@ -5705,11 +5731,11 @@ function saveDraftItem() {
       showExpenseValidationError(trip, expense, expenseIndex, "请选择支付状态");
       return;
     }
-    if (expense.status === "paid" && !expense.payerId) {
+    if (expense.status === "paid" && totalCents > 0 && !expense.payerId) {
       showExpenseValidationError(trip, expense, expenseIndex, "请选择付款人");
       return;
     }
-    if (expense.status === "paid" && !hasAssignedShare && !(splitMode === "custom" && totalCents === 0)) {
+    if (expense.status === "paid" && totalCents > 0 && !hasAssignedShare) {
       showExpenseValidationError(trip, expense, expenseIndex, "已支付的项目需要至少一位参与成员");
       return;
     }
@@ -6109,6 +6135,13 @@ $app.addEventListener("click", (event) => {
   const scrolledSummary = event.target.closest(".expense-summary-scroll");
   if (scrolledSummary &&
       Number(scrolledSummary.dataset.ignoreClickUntil || 0) > Date.now()) {
+    return;
+  }
+  const clickedImage = event.target.closest("img[data-image-id]");
+  if (clickedImage) {
+    event.preventDefault();
+    state.imageViewerId = clickedImage.dataset.imageId;
+    renderGlobalOverlays();
     return;
   }
   const target = event.target.closest("[data-action]");
@@ -7374,6 +7407,13 @@ if ($modalRoot) {
       }
     } else if (action === "update-later") {
       pendingUpdateWorker = null;
+      renderGlobalOverlays();
+    } else if (action === "close-image-viewer") {
+      const isBackdrop = target.classList.contains("modal-backdrop");
+      if (isBackdrop && event.target !== target) {
+        return;
+      }
+      state.imageViewerId = null;
       renderGlobalOverlays();
     } else if (action === "cancel-global-confirm") {
       const isBackdrop = target.classList.contains("modal-backdrop");
