@@ -209,7 +209,11 @@ button {
 
 .day-tab {
   flex: 0 0 auto;
-  padding: 8px 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 12px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--surface);
@@ -395,6 +399,7 @@ button {
 }
 
 .note-composer {
+  position: relative;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -403,6 +408,7 @@ button {
 
 .note-composer-input {
   min-height: 96px;
+  padding-right: 50px;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -434,7 +440,12 @@ button {
 }
 
 .note-add-image-btn {
-  flex: 0 0 auto;
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  width: 34px;
+  height: 34px;
   border: 1px solid var(--line);
   background: var(--surface);
 }
@@ -1526,8 +1537,9 @@ button {
 }
 
 .quick-settle {
+  height: 34px;
   min-height: 34px;
-  padding: 6px 10px;
+  padding: 0 10px;
   font-size: 13px;
 }
 
@@ -1848,6 +1860,14 @@ button {
   font-weight: 700;
 }
 
+.pair-balance-line .positive,
+.pair-balance-line .negative,
+.pair-balance-line .settled-text {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
 .settled-summary {
   padding: 14px 0;
   color: var(--text);
@@ -1906,7 +1926,7 @@ button {
 
 .transfer-history-line {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 6px;
   padding: 5px 0;
@@ -1922,6 +1942,9 @@ button {
 
 .transfer-history-line .btn {
   flex: 0 0 auto;
+  min-height: 30px;
+  padding: 3px 10px;
+  font-size: 12px;
 }
 
 .transfer-all-amount {

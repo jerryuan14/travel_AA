@@ -10,7 +10,7 @@ const BACKUP_FORMAT = "travel-aa-backup";
 const BACKUP_VERSION = 2;
 const IMAGE_EXPORT_WIDTH = 1080;
 const IMAGE_EXPORT_MAX_HEIGHT = 2400;
-const CORE_WASM_URL = "./core.wasm?v=25";
+const CORE_WASM_URL = "./core.wasm?v=26";
 
 const CATEGORIES = [
   { id: "play", name: "游玩", color: "#738fbd", icon: "category-play", presets: ["景点", "乐园", "演唱会", "展会", "KTV", "电影", "桌游", "电玩", "手工", "团建", "运动"], subPresets: ["门票", "观光车", "索道", "景区项目", "旅拍", "导览", "装备租赁", "停车"] },
@@ -114,7 +114,7 @@ const ICONS = {
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',
   "category-play": '<path d="M3 19 9 8l3 5 2.5-4L21 19Z"/><path d="m8 13 1 1 1-1"/>',
-  "category-transport": '<rect x="4.5" y="3" width="15" height="15" rx="2.2"/><path d="M4.5 5.4h15M4.5 12.4h15"/><path d="M4.5 5.6H3.6a1 1 0 0 0-1 1v1.6a1 1 0 0 0 1 1h.9M19.5 5.6h.9a1 1 0 0 1 1 1v1.6a1 1 0 0 1-1 1h-.9"/><circle cx="8" cy="15.2" r="1"/><circle cx="16" cy="15.2" r="1"/><path d="M6.7 18v1.1a1.9 1.9 0 0 0 3.8 0V18M13.5 18v1.1a1.9 1.9 0 0 0 3.8 0V18"/>',
+  "category-transport": '<rect x="4.5" y="3" width="15" height="15" rx="2.2"/><path d="M4.5 5.4h15M4.5 12.4h15"/><circle cx="8" cy="15.2" r="1"/><circle cx="16" cy="15.2" r="1"/><path d="M5.7 18v1.1a1.7 1.7 0 0 0 3.4 0V18M14.9 18v1.1a1.7 1.7 0 0 0 3.4 0V18"/>',
   "category-food": '<path d="M4 3v5a2.5 2.5 0 0 0 5 0V3M6.5 3v5.5M6.5 10.5V21"/><path d="M19.5 15V3a5 5 0 0 0-5 5v5.5c0 .8.7 1.5 1.5 1.5h4M19.5 15v6"/>',
   "category-shopping": '<path d="M4.8 8h14.4l1 12.4H3.8L4.8 8Z"/><path d="M8 12V6.8a4 4 0 0 1 8 0V12"/><circle cx="8" cy="12" r=".9" fill="currentColor" stroke="none"/><circle cx="16" cy="12" r=".9" fill="currentColor" stroke="none"/>',
   "category-hotel": '<path d="m3 11 9-8 9 8"/><path d="M5 10v10h14V10M9 20v-6h6v6"/>',
@@ -3780,7 +3780,7 @@ function renderTrip(preserveScroll = false) {
             </div>
           </div>
           <div class="trip-hero-right">
-            <button class="btn primary quick-settle" data-action="open-settlement">${icon("wallet", 16)} 快速算账</button>
+            <button class="btn primary quick-settle" data-action="open-settlement">${icon("wallet", 16)} 结算</button>
           </div>
         </section>
         <div class="day-tabs">${dayTabs}</div>
@@ -4203,10 +4203,8 @@ function renderItemForm(preserveScroll = false) {
           <label class="form-label" for="item-note">备注</label>
           <div class="note-composer">
             <textarea class="textarea note-composer-input" id="item-note" maxlength="200" placeholder="预订信息、地址、提醒等">${escapeHtml(draft.note)}</textarea>
-            <div class="note-composer-footer">
-              <div class="thumb-row note-composer-thumbs">${noteImages}</div>
-              <button class="icon-btn note-add-image-btn" data-action="add-note-image" aria-label="添加备注图片" title="添加图片">${icon("image", 19)}</button>
-            </div>
+            <button class="icon-btn note-add-image-btn" data-action="add-note-image" aria-label="添加备注图片" title="添加图片">${icon("image", 19)}</button>
+            ${noteImages ? `<div class="note-composer-footer"><div class="thumb-row note-composer-thumbs">${noteImages}</div></div>` : ""}
           </div>
           <input id="note-image-input" type="file" accept="image/*" hidden />
         </div>
