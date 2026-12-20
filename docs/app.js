@@ -10,7 +10,7 @@ const BACKUP_FORMAT = "travel-aa-backup";
 const BACKUP_VERSION = 2;
 const IMAGE_EXPORT_WIDTH = 1080;
 const IMAGE_EXPORT_MAX_HEIGHT = 2400;
-const CORE_WASM_URL = "./core.wasm?v=24";
+const CORE_WASM_URL = "./core.wasm?v=25";
 
 const CATEGORIES = [
   { id: "play", name: "游玩", color: "#738fbd", icon: "category-play", presets: ["景点", "乐园", "演唱会", "展会", "KTV", "电影", "桌游", "电玩", "手工", "团建", "运动"], subPresets: ["门票", "观光车", "索道", "景区项目", "旅拍", "导览", "装备租赁", "停车"] },
@@ -235,6 +235,7 @@ let draftPersistTimer = null;
 let shortcutPreferences = null;
 let shortcutPress = null;
 let shortcutSuppressClickUntil = 0;
+let itemDragAutoScrollFrame = null;
 
 const $app = document.getElementById("app");
 const $toast = document.getElementById("toast");
@@ -3247,6 +3248,96 @@ function orderDayItems(dayItems) {
     visit(item);
   }
   return ordered;
+}
+
+function normalizeDayOrderAnchors(orderedItems) {
+  if (!orderedItems.length) {
+    return;
+  }
+  const timedItems = orderedItems
+    .filter((item) => itemHasTime(item))
+    .slice()
+    .sort((left, right) => {
+      const leftInterval = itemTimeInterval(left);
+      const rightInterval = itemTimeInterval(right);
+      const byStart = leftInterval.start.localeCompare(rightInterval.start);
+      if (byStart !== 0) {
+        return byStart;
+      }
+      const byEnd = leftInterval.end.localeCompare(rightInterval.end);
+      if (byEnd !== 0) {
+        return byEnd;
+      }
+      return orderedItems.indexOf(left) - orderedItems.indexOf(right);
+    });
+  let timedCursor = 0;
+  const normalizedOrder = orderedItems.map((item) => {
+    if (!itemHasTime(item)) {
+      return item;
+    }
+    const timedItem = timedItems[timedCursor];
+    timedCursor += 1;
+    return timedItem;
+  });
+
+  for (const item of normalizedOrder) {
+    if (!itemHasTime(item)) {
+      continue;
+    }
+    clearGapPlacement(item);
+  }
+
+  const firstTimedIndex = normalizedOrder.findIndex((item) => itemHasTime(item));
+  if (firstTimedIndex === -1) {
+    normalizedOrder.forEach((item, index) => {
+      item.anchorAfterId = index > 0 ? normalizedOrder[index - 1].id : null;
+      item.anchorBeforeId = null;
+      item.manualOrder = true;
+    });
+    return;
+  }
+
+  for (let index = 0; index < firstTimedIndex; index++) {
+    const item = normalizedOrder[index];
+    item.anchorAfterId = null;
+    item.anchorBeforeId = index + 1 < firstTimedIndex
+      ? normalizedOrder[index + 1].id
+      : normalizedOrder[firstTimedIndex].id;
+    item.manualOrder = true;
+  }
+
+  for (let index = firstTimedIndex + 1; index < normalizedOrder.length; index++) {
+    const item = normalizedOrder[index];
+    if (itemHasTime(item)) {
+      continue;
+    }
+    item.anchorAfterId = normalizedOrder[index - 1].id;
+    item.anchorBeforeId = null;
+    item.manualOrder = true;
+  }
+}
+
+function moveDayItemBefore(dayItems, movedId, beforeId) {
+  const orderedItems = orderDayItems(dayItems);
+  const movedItem = orderedItems.find((item) => item.id === movedId);
+  if (!movedItem) {
+    return null;
+  }
+  const remaining = orderedItems.filter((item) => item.id !== movedId);
+  let insertionIndex = remaining.length;
+  if (beforeId) {
+    const beforeIndex = remaining.findIndex((item) => item.id === beforeId);
+    if (beforeIndex >= 0) {
+      insertionIndex = beforeIndex;
+    }
+  }
+  const nextOrder = remaining.slice();
+  nextOrder.splice(insertionIndex, 0, movedItem);
+  normalizeDayOrderAnchors(nextOrder);
+  return {
+    orderedItems: nextOrder,
+    insertionIndex
+  };
 }
 
 function findGapBounds(orderedItems, insertionIndex) {
@@ -7301,30 +7392,77 @@ if ($modalRoot) {
   });
 }
 
+function updateItemDragPlacement(clientY) {
+  if (!state.dragging) {
+    return;
+  }
+  const drag = state.dragging;
+  if (Math.abs(clientY - drag.startY) > 4) {
+    drag.moved = true;
+  }
+  const cards = Array.from(document.querySelectorAll(".timeline-card:not(.dragging)"));
+  let targetCard = null;
+  let targetIndex = -1;
+  for (let index = 0; index < cards.length; index++) {
+    const card = cards[index];
+    const rect = card.getBoundingClientRect();
+    const center = rect.top + rect.height / 2;
+    if (clientY < center) {
+      targetCard = card;
+      targetIndex = index;
+      break;
+    }
+  }
+  const aboveCard = targetCard
+    ? cards[targetIndex - 1] || null
+    : cards[cards.length - 1] || null;
+  cards.forEach((card) => card.classList.remove("drop-before", "drop-after"));
+  const targetId = targetCard ? targetCard.dataset.itemId : null;
+  drag.targetId = targetId;
+  drag.aboveId = aboveCard?.dataset.itemId || null;
+  drag.valid = true;
+  if (targetCard) {
+    targetCard.classList.add("drop-before");
+  }
+  if (aboveCard) {
+    aboveCard.classList.add("drop-after");
+  }
+}
+
+function itemDragAutoScrollTick() {
+  itemDragAutoScrollFrame = null;
+  const drag = state.dragging;
+  if (!drag || !drag.scrollDirection) {
+    return;
+  }
+  const previousScrollY = window.scrollY;
+  window.scrollBy(0, drag.scrollDirection * 14);
+  if (window.scrollY === previousScrollY) {
+    return;
+  }
+  updateItemDragPlacement(drag.lastClientY);
+  itemDragAutoScrollFrame = requestAnimationFrame(itemDragAutoScrollTick);
+}
+
 function onItemDragMove(event) {
   if (!state.dragging) {
     return;
   }
   const drag = state.dragging;
-  if (Math.abs(event.clientY - drag.startY) > 4) {
-    drag.moved = true;
-  }
-  const cards = Array.from(document.querySelectorAll(".timeline-card:not(.dragging)"));
-  let targetCard = null;
-  for (const card of cards) {
-    const rect = card.getBoundingClientRect();
-    const center = rect.top + rect.height / 2;
-    if (event.clientY < center) {
-      targetCard = card;
-      break;
-    }
-  }
-  cards.forEach((card) => card.classList.remove("drop-before"));
-  const targetId = targetCard ? targetCard.dataset.itemId : null;
-  drag.targetId = targetId;
-  drag.valid = true;
-  if (targetCard) {
-    targetCard.classList.add("drop-before");
+  drag.lastClientY = event.clientY;
+  updateItemDragPlacement(event.clientY);
+  const edgeSize = 64;
+  const direction = event.clientY < edgeSize
+    ? -1
+    : event.clientY > window.innerHeight - edgeSize
+      ? 1
+      : 0;
+  drag.scrollDirection = direction;
+  if (!direction && itemDragAutoScrollFrame !== null) {
+    cancelAnimationFrame(itemDragAutoScrollFrame);
+    itemDragAutoScrollFrame = null;
+  } else if (direction && itemDragAutoScrollFrame === null) {
+    itemDragAutoScrollFrame = requestAnimationFrame(itemDragAutoScrollTick);
   }
 }
 
@@ -7333,9 +7471,14 @@ function finishItemDrag(cancelled) {
     return;
   }
   const drag = state.dragging;
+  if (itemDragAutoScrollFrame !== null) {
+    cancelAnimationFrame(itemDragAutoScrollFrame);
+    itemDragAutoScrollFrame = null;
+  }
   const card = document.querySelector(`.item-card[data-item-id="${drag.itemId}"]`);
   card?.classList.remove("dragging");
-  document.querySelectorAll(".drop-before").forEach((entry) => entry.classList.remove("drop-before"));
+  document.querySelectorAll(".drop-before, .drop-after")
+    .forEach((entry) => entry.classList.remove("drop-before", "drop-after"));
   drag.handle.releasePointerCapture?.(drag.pointerId);
   window.removeEventListener("pointermove", onItemDragMove);
   window.removeEventListener("pointerup", onItemDragEnd);
@@ -7344,31 +7487,27 @@ function finishItemDrag(cancelled) {
     const trip = currentTrip();
     const item = trip.items.find((entry) => entry.id === drag.itemId);
     if (item) {
-      const previousPlacement = {
-        anchorAfterId: item.anchorAfterId,
-        anchorBeforeId: item.anchorBeforeId,
-        gapLocked: item.gapLocked,
-        gapStartTime: item.gapStartTime,
-        gapEndTime: item.gapEndTime,
-        manualOrder: item.manualOrder
-      };
-      const remaining = orderItemsForDay(trip, item.dayIndex)
-        .filter((entry) => entry.id !== item.id);
-      let insertionIndex = remaining.length;
-      if (drag.targetId) {
-        const targetIndex = remaining.findIndex((entry) => entry.id === drag.targetId);
-        if (targetIndex >= 0) {
-          insertionIndex = targetIndex;
+      const dayItems = trip.items.filter((entry) => entry.dayIndex === item.dayIndex);
+      const placementSnapshot = new Map(dayItems.map((entry) => [
+        entry.id,
+        {
+          anchorAfterId: entry.anchorAfterId,
+          anchorBeforeId: entry.anchorBeforeId,
+          gapLocked: entry.gapLocked,
+          gapStartTime: entry.gapStartTime,
+          gapEndTime: entry.gapEndTime,
+          manualOrder: entry.manualOrder
         }
+      ]));
+      const moveResult = moveDayItemBefore(dayItems, item.id, drag.targetId);
+      if (!moveResult) {
+        state.dragging = null;
+        return;
       }
-      item.anchorAfterId = insertionIndex > 0 ? remaining[insertionIndex - 1].id : null;
-      item.anchorBeforeId = insertionIndex < remaining.length ? remaining[insertionIndex].id : null;
-      item.gapLocked = false;
-      item.gapStartTime = null;
-      item.gapEndTime = null;
-      item.manualOrder = true;
       if (!saveState()) {
-        Object.assign(item, previousPlacement);
+        for (const entry of dayItems) {
+          Object.assign(entry, placementSnapshot.get(entry.id));
+        }
         state.dragging = null;
         return;
       }
