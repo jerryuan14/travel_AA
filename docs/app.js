@@ -10,7 +10,7 @@ const BACKUP_FORMAT = "travel-aa-backup";
 const BACKUP_VERSION = 2;
 const IMAGE_EXPORT_WIDTH = 1080;
 const IMAGE_EXPORT_MAX_HEIGHT = 2400;
-const CORE_WASM_URL = "./core.wasm?v=29";
+const CORE_WASM_URL = "./core.wasm?v=30";
 
 const CATEGORIES = [
   { id: "play", name: "游玩", color: "#738fbd", icon: "category-play", presets: ["景点", "乐园", "演唱会", "展会", "KTV", "电影", "桌游", "电玩", "手工", "团建", "运动"], subPresets: ["门票", "观光车", "索道", "景区项目", "旅拍", "导览", "装备租赁", "停车"] },
@@ -3172,38 +3172,31 @@ function buildTimelineSortKeys(dayItems) {
       endOnly: Boolean(!item.startTime && item.endTime)
     });
   });
-  const endOnlyTimes = entries
-    .filter((entry) => entry.endOnly)
-    .map((entry) => entry.rawEnd);
-  const fullIntervalStarts = new Map();
-  entries.filter((entry) => entry.fullInterval).forEach((entry) => {
-    const containedEndTimes = endOnlyTimes.filter((time) =>
-      entry.rawStart < time && time < entry.rawEnd
-    );
-    const sortStart = containedEndTimes.length
-      ? Math.max(...containedEndTimes) + 0.001
-      : entry.rawStart;
-    fullIntervalStarts.set(entry.item.id, sortStart);
-  });
+  const fullStarts = new Set(
+    entries.filter((entry) => entry.fullInterval).map((entry) => entry.rawStart)
+  );
   entries.forEach((entry) => {
-    let sortStart = entry.fullInterval
-      ? fullIntervalStarts.get(entry.item.id)
-      : entry.rawStart;
-    if (entry.startOnly) {
-      const containingStarts = entries
-        .filter((candidate) =>
-          candidate.fullInterval &&
-          candidate.rawStart < entry.rawStart &&
-          entry.rawStart < candidate.rawEnd
-        )
-        .map((candidate) => fullIntervalStarts.get(candidate.item.id));
-      if (containingStarts.length) {
-        sortStart = Math.max(sortStart, ...containingStarts.map((start) => start + 0.001));
+    let bucket = entry.rawStart;
+    let phase = 1;
+    if (entry.endOnly) {
+      const containing = entries.filter((candidate) =>
+        candidate.fullInterval &&
+        candidate.rawStart < entry.rawEnd &&
+        entry.rawEnd < candidate.rawEnd
+      );
+      if (containing.length) {
+        bucket = Math.max(...containing.map((candidate) => candidate.rawStart));
+        phase = 0;
+      } else if (fullStarts.has(entry.rawEnd)) {
+        bucket = entry.rawEnd;
+        phase = 0;
+      } else {
+        bucket = entry.rawEnd;
       }
     }
     keys.set(entry.item.id, {
-      start: sortStart,
-      end: entry.rawEnd,
+      bucket,
+      phase,
       rawStart: entry.rawStart,
       rawEnd: entry.rawEnd,
       index: entry.index
@@ -3222,11 +3215,11 @@ function compareTimelineItems(a, b, sortKeys, indexById) {
     return 1;
   }
   if (left && right) {
-    if (left.start !== right.start) {
-      return left.start - right.start;
+    if (left.bucket !== right.bucket) {
+      return left.bucket - right.bucket;
     }
-    if (left.end !== right.end) {
-      return left.end - right.end;
+    if (left.phase !== right.phase) {
+      return left.phase - right.phase;
     }
     if (left.rawStart !== right.rawStart) {
       return left.rawStart - right.rawStart;
