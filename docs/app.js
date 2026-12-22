@@ -10,7 +10,7 @@ const BACKUP_FORMAT = "travel-aa-backup";
 const BACKUP_VERSION = 2;
 const IMAGE_EXPORT_WIDTH = 1080;
 const IMAGE_EXPORT_MAX_HEIGHT = 2400;
-const CORE_WASM_URL = "./core.wasm?v=30";
+const CORE_WASM_URL = "./core.wasm?v=31";
 
 const CATEGORIES = [
   { id: "play", name: "游玩", color: "#738fbd", icon: "category-play", presets: ["景点", "乐园", "演唱会", "展会", "KTV", "电影", "桌游", "电玩", "手工", "团建", "运动"], subPresets: ["门票", "观光车", "索道", "景区项目", "旅拍", "导览", "装备租赁", "停车"] },
@@ -168,6 +168,7 @@ const ICONS = {
   grip: '<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>',
   info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
   split: '<path d="M16 3h5v5"/><path d="M8 3H3v5"/><path d="M12 22v-8.3a4 4 0 0 0-1.2-2.9L3 3"/><path d="m15 9 6-6"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
   download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
   upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 8 5-5 5 5"/><path d="M12 3v12"/>',
   share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>',
@@ -1882,7 +1883,7 @@ function renderImageExportModal(modal) {
   if (modal.loading) {
     return `
       <div class="modal-backdrop" data-action="close-export-modal">
-        <div class="modal-card export-preview-modal">
+        <div class="modal-card export-preview-modal export-image-preview-modal">
           <div class="modal-head">
             <h2>导出图片</h2>
             <button class="icon-btn" data-action="close-export-modal" aria-label="关闭">${icon("x", 20)}</button>
@@ -1896,7 +1897,7 @@ function renderImageExportModal(modal) {
   if (modal.error) {
     return `
       <div class="modal-backdrop" data-action="close-export-modal">
-        <div class="modal-card export-preview-modal">
+        <div class="modal-card export-preview-modal export-image-preview-modal">
           <div class="modal-head">
             <h2>导出图片</h2>
             <button class="icon-btn" data-action="close-export-modal" aria-label="关闭">${icon("x", 20)}</button>
@@ -1919,15 +1920,19 @@ function renderImageExportModal(modal) {
   const pageFiles = pages.map((entry, pageIndex) =>
     createImageExportFile(entry.blob, trip.name, pageIndex, pages.length)
   );
-  const canShareAll = !modal.forcePageSave && canShareFiles(pageFiles);
-  const primaryLabel = pages.length > 1 && !canShareAll
-    ? `保存第 ${index + 1} 页`
+  const canShareAll = pages.length > 1 && canShareFiles(pageFiles);
+  const canShareCurrent = canShareFiles([pageFiles[index]]);
+  const canShareImage = canShareAll || canShareCurrent;
+  const canCopyImage = typeof ClipboardItem !== "undefined" &&
+    typeof navigator.clipboard?.write === "function";
+  const shareLabel = canShareAll
+    ? "分享全部图片"
     : pages.length > 1
-      ? "分享全部图片"
-      : canShareAll ? "分享图片" : "保存图片";
+      ? "分享本页"
+      : "分享图片";
   return `
     <div class="modal-backdrop" data-action="close-export-modal">
-      <div class="modal-card export-preview-modal">
+      <div class="modal-card export-preview-modal export-image-preview-modal">
         <div class="modal-head">
           <h2>导出图片</h2>
           <button class="icon-btn" data-action="close-export-modal" aria-label="关闭">${icon("x", 20)}</button>
@@ -1943,9 +1948,14 @@ function renderImageExportModal(modal) {
             <span>第 ${index + 1} / ${pages.length} 页</span>
             <button class="btn ghost" data-action="next-export-image" ${index === pages.length - 1 ? "disabled" : ""}>下一页</button>
           </div>` : ""}
-        <div class="row confirm-actions">
-          <button class="btn ghost grow" data-action="close-export-modal">关闭</button>
-          <button class="btn primary grow" data-action="${pages.length > 1 && !canShareAll ? "save-export-image" : "share-export-image"}">${primaryLabel}</button>
+        <div class="export-image-actions">
+          ${canShareImage ? `
+            <button class="btn primary block" data-action="share-export-image">${icon("share", 17)} ${shareLabel}</button>` : ""}
+          <div class="export-image-action-grid">
+            <button class="btn ${canShareImage ? "" : "primary"}" data-action="save-export-image">${icon("download", 17)} ${pages.length > 1 ? "保存本页" : "保存图片"}</button>
+            ${canCopyImage ? `<button class="btn" data-action="copy-export-image">${icon("copy", 17)} ${pages.length > 1 ? "复制本页" : "复制图片"}</button>` : ""}
+          </div>
+          <button class="btn ghost block" data-action="close-export-modal">关闭</button>
         </div>
       </div>
     </div>`;
@@ -2332,6 +2342,32 @@ function saveExportImagePage() {
   toast(`第 ${index + 1} 页已保存到下载目录`);
 }
 
+async function copyExportImagePage() {
+  const modal = state.exportModal;
+  if (modal?.type !== "image") {
+    return;
+  }
+  const pages = modal.pages || [];
+  const index = Math.min(Math.max(0, modal.pageIndex || 0), Math.max(0, pages.length - 1));
+  const page = pages[index];
+  if (!page) {
+    return;
+  }
+  if (typeof ClipboardItem === "undefined" || typeof navigator.clipboard?.write !== "function") {
+    toast("当前设备不支持复制图片，请使用保存或分享");
+    return;
+  }
+  try {
+    await navigator.clipboard.write([
+      new ClipboardItem({ "image/png": page.blob })
+    ]);
+    toast(pages.length > 1 ? `第 ${index + 1} 页图片已复制` : "图片已复制");
+  } catch (error) {
+    console.warn("Failed to copy export image", error);
+    toast("复制图片失败，请使用保存或分享");
+  }
+}
+
 async function shareExportImages() {
   const modal = state.exportModal;
   if (modal?.type !== "image") {
@@ -2342,9 +2378,18 @@ async function shareExportImages() {
   if (!trip || pages.length === 0) {
     return;
   }
-  const files = pages.map((page, index) =>
-    createImageExportFile(page.blob, trip.name, index, pages.length)
+  const index = Math.min(Math.max(0, modal.pageIndex || 0), pages.length - 1);
+  const allFiles = pages.map((page, pageIndex) =>
+    createImageExportFile(page.blob, trip.name, pageIndex, pages.length)
   );
+  const currentFile = allFiles[index];
+  const files = pages.length > 1 && canShareFiles(allFiles)
+    ? allFiles
+    : [currentFile];
+  if (!canShareFiles(files)) {
+    toast("当前设备不支持系统分享，请保存或复制图片");
+    return;
+  }
   const result = await shareFilesOrDownload(files, {
     title: `同行账本 · ${trip.name}`,
     text: `「${trip.name}」的行程与AA结算`
@@ -2357,10 +2402,6 @@ async function shareExportImages() {
     closeExportModal();
     renderDataTransfer();
     toast("图片已分享");
-  } else if (result === "unsupported") {
-    modal.forcePageSave = true;
-    renderDataTransfer();
-    toast("当前无法一次分享多张图片，请逐页保存");
   }
 }
 
@@ -6364,6 +6405,8 @@ $app.addEventListener("click", (event) => {
     }
   } else if (action === "save-export-image") {
     saveExportImagePage();
+  } else if (action === "copy-export-image") {
+    copyExportImagePage();
   } else if (action === "share-export-image") {
     shareExportImages();
   } else if (action === "copy-export-text") {

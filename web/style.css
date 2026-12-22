@@ -2424,6 +2424,18 @@ summary {
   width: min(100%, 500px);
 }
 
+.export-image-preview-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 620px);
+  max-height: calc(100dvh - 24px);
+  overflow: hidden;
+}
+
+.export-image-preview-modal > * {
+  flex-shrink: 0;
+}
+
 .export-guide h3 {
   margin: 16px 0 6px;
   font-size: 16px;
@@ -2556,11 +2568,15 @@ summary {
 }
 
 .export-image-stage {
+  flex: 1 1 auto;
   display: flex;
   justify-content: center;
-  max-height: 46vh;
-  padding: 8px;
+  align-items: flex-start;
+  min-height: 160px;
+  max-height: none;
+  padding: 10px;
   overflow: auto;
+  overscroll-behavior: contain;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: #e2e8f0;
@@ -2568,7 +2584,9 @@ summary {
 
 .export-image-stage img {
   display: block;
-  width: min(100%, 360px);
+  flex: 0 0 auto;
+  align-self: flex-start;
+  width: min(100%, 420px);
   height: auto;
   border-radius: 4px;
   background: var(--surface);
@@ -2592,6 +2610,23 @@ summary {
 .export-image-nav .btn:disabled {
   opacity: 0.35;
   cursor: default;
+}
+
+.export-image-actions {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.export-image-action-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+}
+
+.export-image-actions .btn {
+  min-height: 36px;
+  padding: 6px 10px;
 }
 
 .export-loading {
