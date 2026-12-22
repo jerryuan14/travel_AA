@@ -10,7 +10,7 @@ const BACKUP_FORMAT = "travel-aa-backup";
 const BACKUP_VERSION = 2;
 const IMAGE_EXPORT_WIDTH = 1080;
 const IMAGE_EXPORT_MAX_HEIGHT = 2400;
-const CORE_WASM_URL = "./core.wasm?v=28";
+const CORE_WASM_URL = "./core.wasm?v=29";
 
 const CATEGORIES = [
   { id: "play", name: "游玩", color: "#738fbd", icon: "category-play", presets: ["景点", "乐园", "演唱会", "展会", "KTV", "电影", "桌游", "电玩", "手工", "团建", "运动"], subPresets: ["门票", "观光车", "索道", "景区项目", "旅拍", "导览", "装备租赁", "停车"] },
@@ -3136,6 +3136,109 @@ function itemReferenceTime(item) {
   return itemTimeInterval(item)?.start || "";
 }
 
+function timeTextToMinutes(value) {
+  if (!value) {
+    return null;
+  }
+  const [hours, minutes] = String(value).split(":").map(Number);
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) {
+    return null;
+  }
+  return hours * 60 + minutes;
+}
+
+function buildTimelineSortKeys(dayItems) {
+  const keys = new Map();
+  const entries = [];
+  dayItems.forEach((item, index) => {
+    const interval = itemTimeInterval(item);
+    if (!interval) {
+      keys.set(item.id, null);
+      return;
+    }
+    const rawStart = timeTextToMinutes(interval.start);
+    const rawEnd = timeTextToMinutes(interval.end);
+    if (rawStart === null || rawEnd === null) {
+      keys.set(item.id, null);
+      return;
+    }
+    entries.push({
+      item,
+      index,
+      rawStart,
+      rawEnd,
+      fullInterval: Boolean(item.startTime && item.endTime && rawStart < rawEnd),
+      startOnly: Boolean(item.startTime && !item.endTime),
+      endOnly: Boolean(!item.startTime && item.endTime)
+    });
+  });
+  const endOnlyTimes = entries
+    .filter((entry) => entry.endOnly)
+    .map((entry) => entry.rawEnd);
+  const fullIntervalStarts = new Map();
+  entries.filter((entry) => entry.fullInterval).forEach((entry) => {
+    const containedEndTimes = endOnlyTimes.filter((time) =>
+      entry.rawStart < time && time < entry.rawEnd
+    );
+    const sortStart = containedEndTimes.length
+      ? Math.max(...containedEndTimes) + 0.001
+      : entry.rawStart;
+    fullIntervalStarts.set(entry.item.id, sortStart);
+  });
+  entries.forEach((entry) => {
+    let sortStart = entry.fullInterval
+      ? fullIntervalStarts.get(entry.item.id)
+      : entry.rawStart;
+    if (entry.startOnly) {
+      const containingStarts = entries
+        .filter((candidate) =>
+          candidate.fullInterval &&
+          candidate.rawStart < entry.rawStart &&
+          entry.rawStart < candidate.rawEnd
+        )
+        .map((candidate) => fullIntervalStarts.get(candidate.item.id));
+      if (containingStarts.length) {
+        sortStart = Math.max(sortStart, ...containingStarts.map((start) => start + 0.001));
+      }
+    }
+    keys.set(entry.item.id, {
+      start: sortStart,
+      end: entry.rawEnd,
+      rawStart: entry.rawStart,
+      rawEnd: entry.rawEnd,
+      index: entry.index
+    });
+  });
+  return keys;
+}
+
+function compareTimelineItems(a, b, sortKeys, indexById) {
+  const left = sortKeys.get(a.id);
+  const right = sortKeys.get(b.id);
+  if (left && !right) {
+    return -1;
+  }
+  if (!left && right) {
+    return 1;
+  }
+  if (left && right) {
+    if (left.start !== right.start) {
+      return left.start - right.start;
+    }
+    if (left.end !== right.end) {
+      return left.end - right.end;
+    }
+    if (left.rawStart !== right.rawStart) {
+      return left.rawStart - right.rawStart;
+    }
+    if (left.rawEnd !== right.rawEnd) {
+      return left.rawEnd - right.rawEnd;
+    }
+  }
+  return (indexById.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
+    (indexById.get(b.id) ?? Number.MAX_SAFE_INTEGER);
+}
+
 function floorMinutesTo5(time) {
   if (!time) {
     return "";
@@ -3164,6 +3267,7 @@ function orderItemsForDay(trip, dayIndex) {
 function orderDayItems(dayItems) {
   const indexById = new Map(dayItems.map((item, index) => [item.id, index]));
   const intervalById = new Map(dayItems.map((item) => [item.id, itemTimeInterval(item)]));
+  const sortKeys = buildTimelineSortKeys(dayItems);
   const getIndex = (item) => indexById.get(item.id) ?? Number.MAX_SAFE_INTEGER;
   const hasValidAnchor = (item, targetId) =>
     Boolean(targetId && targetId !== item.id && indexById.has(targetId));
@@ -3175,27 +3279,7 @@ function orderDayItems(dayItems) {
     }
     return !intervalById.get(item.id) || Boolean(item.gapLocked);
   };
-  const compareTimed = (a, b) => {
-    const left = intervalById.get(a.id);
-    const right = intervalById.get(b.id);
-    if (left && !right) {
-      return -1;
-    }
-    if (!left && right) {
-      return 1;
-    }
-    if (left && right) {
-      const byStart = left.start.localeCompare(right.start);
-      if (byStart !== 0) {
-        return byStart;
-      }
-      const byEnd = left.end.localeCompare(right.end);
-      if (byEnd !== 0) {
-        return byEnd;
-      }
-    }
-    return getIndex(a) - getIndex(b);
-  };
+  const compareTimed = (a, b) => compareTimelineItems(a, b, sortKeys, indexById);
 
   const freeTimed = dayItems
     .filter((item) => intervalById.get(item.id) && !isAnchored(item))
@@ -3241,14 +3325,7 @@ function orderDayItems(dayItems) {
     const left = intervalById.get(a.id);
     const right = intervalById.get(b.id);
     if (a.gapLocked && b.gapLocked && left && right) {
-      const byStart = left.start.localeCompare(right.start);
-      if (byStart !== 0) {
-        return byStart;
-      }
-      const byEnd = left.end.localeCompare(right.end);
-      if (byEnd !== 0) {
-        return byEnd;
-      }
+      return compareTimed(a, b);
     }
     return getIndex(a) - getIndex(b);
   };
@@ -3293,22 +3370,12 @@ function normalizeDayOrderAnchors(orderedItems) {
   if (!orderedItems.length) {
     return;
   }
+  const indexById = new Map(orderedItems.map((item, index) => [item.id, index]));
+  const sortKeys = buildTimelineSortKeys(orderedItems);
   const timedItems = orderedItems
     .filter((item) => itemHasTime(item))
     .slice()
-    .sort((left, right) => {
-      const leftInterval = itemTimeInterval(left);
-      const rightInterval = itemTimeInterval(right);
-      const byStart = leftInterval.start.localeCompare(rightInterval.start);
-      if (byStart !== 0) {
-        return byStart;
-      }
-      const byEnd = leftInterval.end.localeCompare(rightInterval.end);
-      if (byEnd !== 0) {
-        return byEnd;
-      }
-      return orderedItems.indexOf(left) - orderedItems.indexOf(right);
-    });
+    .sort((left, right) => compareTimelineItems(left, right, sortKeys, indexById));
   let timedCursor = 0;
   const normalizedOrder = orderedItems.map((item) => {
     if (!itemHasTime(item)) {
