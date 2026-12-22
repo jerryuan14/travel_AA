@@ -10,7 +10,7 @@ const BACKUP_FORMAT = "travel-aa-backup";
 const BACKUP_VERSION = 2;
 const IMAGE_EXPORT_WIDTH = 1080;
 const IMAGE_EXPORT_MAX_HEIGHT = 2400;
-const CORE_WASM_URL = "./core.wasm?v=27";
+const CORE_WASM_URL = "./core.wasm?v=28";
 
 const CATEGORIES = [
   { id: "play", name: "游玩", color: "#738fbd", icon: "category-play", presets: ["景点", "乐园", "演唱会", "展会", "KTV", "电影", "桌游", "电玩", "手工", "团建", "运动"], subPresets: ["门票", "观光车", "索道", "景区项目", "旅拍", "导览", "装备租赁", "停车"] },
@@ -835,6 +835,9 @@ function updateExpenseSplitSummary(trip, index, expense) {
     updateRatioPreviews(trip, index, expense);
     return;
   }
+  if (expenseSplitMode(expense) === "custom") {
+    updateAmountPreviews(trip, index, expense);
+  }
   const summary = document.getElementById(`split-summary-${index}`);
   if (!summary) {
     return;
@@ -847,6 +850,20 @@ function updateExpenseSplitSummary(trip, index, expense) {
     "negative",
     mode === "custom" && (remaining < 0 || (remaining > 0 && !(expense.participantIds || []).length))
   );
+}
+
+function updateAmountPreviews(trip, index, expense) {
+  const shares = expenseSharesFor(trip, expense);
+  for (const member of trip.members) {
+    if (!(expense.participantIds || []).includes(member.id)) {
+      continue;
+    }
+    const memberIndex = trip.members.findIndex((entry) => entry.id === member.id);
+    const preview = document.getElementById(`fixed-share-total-${index}-${member.id}`);
+    if (preview) {
+      preview.textContent = `${fmtYuan(memberIndex >= 0 ? shares[memberIndex] || 0 : 0)}元`;
+    }
+  }
 }
 
 function updateRatioPreviews(trip, index, expense) {
@@ -1110,7 +1127,7 @@ async function shareFilesOrDownload(files, options = {}) {
     try {
       await navigator.share({
         files: fileList,
-        title: options.title || "旅行AA",
+        title: options.title || "同行账本",
         text: options.text || ""
       });
       return "shared";
@@ -1145,7 +1162,7 @@ async function shareTextContent(title, text) {
 }
 
 function createBackupFile(documentData, tripName) {
-  const filename = `${sanitizeFileName(tripName)}-旅行AA-${exportFileTimestamp()}.travelaa.json`;
+  const filename = `${sanitizeFileName(tripName)}-同行账本-${exportFileTimestamp()}.travelaa.json`;
   return new File(
     [JSON.stringify(documentData, null, 2)],
     filename,
@@ -1156,7 +1173,7 @@ function createBackupFile(documentData, tripName) {
 function validateBackupDocument(documentData) {
   if (!documentData || documentData.format !== BACKUP_FORMAT ||
       !Array.isArray(documentData.trips)) {
-    throw new Error("不是有效的旅行AA备份文件");
+    throw new Error("不是有效的同行账本备份文件");
   }
   const version = Number(documentData.version) || 1;
   const trips = normalizeTripsData(documentData.trips);
@@ -1734,7 +1751,7 @@ function renderExportInfoModal() {
         <div class="modal-divider"></div>
         <div class="export-guide">
           <h3>备份文件</h3>
-          <p>备份文件用于把一份旅行发给另一位使用“旅行AA”的人。对方导入后，可以查看这份旅行的行程、成员、账单、备注图片和结算结果。</p>
+          <p>备份文件用于把一份旅行发给另一位使用“同行账本”的人。对方导入后，可以查看这份旅行的行程、成员、账单、备注图片和结算结果。</p>
           <h3>如何导出备份文件</h3>
           <ol>
             <li>在“导出与导入”中选择要导出的旅行。</li>
@@ -1744,7 +1761,7 @@ function renderExportInfoModal() {
           <h3>如何导入备份文件</h3>
           <ol>
             <li>在微信或QQ中收到文件后，选择“用其他应用打开”或“存储到文件”。</li>
-            <li>打开旅行AA，进入“导出与导入”，点击“选择备份文件”。</li>
+            <li>打开同行账本，进入“导出与导入”，点击“选择备份文件”。</li>
             <li>在手机的“文件”应用中找到后缀为 <code>.travelaa.json</code> 的文件。安卓手机通常在“文件 &gt; 下载”，iPhone或iPad通常在“文件 &gt; 下载项目”。</li>
             <li>确认预览后，选择“更新已有旅行”或“作为新旅行导入”。只有导入旧版多旅行备份时才会出现“替换当前数据”，它会清除本机其他旅行，请谨慎选择。</li>
           </ol>
@@ -1792,7 +1809,7 @@ function renderExportFormatOptions(trip) {
           <span class="export-format-icon">${icon("download", 22)}</span>
           <span class="export-format-copy">
             <strong>备份文件</strong>
-            <span>可发给使用旅行AA的人重新导入，保留完整数据</span>
+            <span>可发给使用同行账本的人重新导入，保留完整数据</span>
           </span>
         </button>
         <button class="export-format-option" data-action="open-export-image">
@@ -1843,7 +1860,7 @@ function renderBackupExportModal(modal) {
           <button class="icon-btn" data-action="close-export-modal" aria-label="关闭">${icon("x", 20)}</button>
         </div>
         <div class="modal-divider"></div>
-        <p class="confirm-message">这份备份只包含「${escapeHtml(trip.name)}」，对方可在旅行AA中导入。</p>
+        <p class="confirm-message">这份备份只包含「${escapeHtml(trip.name)}」，对方可在同行账本中导入。</p>
         <label class="export-option">
           <input type="checkbox" id="export-include-images" ${state.exportIncludeImages ? "checked" : ""} ${modal.loading ? "disabled" : ""} />
           <span>包含图片</span>
@@ -2142,8 +2159,8 @@ async function exportSelectedBackup() {
   try {
     const file = createBackupFile(modal.documentData, trip.name);
     const result = await shareFilesOrDownload([file], {
-      title: `旅行AA · ${trip.name}`,
-      text: `这是「${trip.name}」的旅行AA备份文件`
+      title: `同行账本 · ${trip.name}`,
+      text: `这是「${trip.name}」的同行账本备份文件`
     });
     if (result === "cancelled") {
       return;
@@ -2268,7 +2285,7 @@ async function shareExportText() {
   }
   const trip = state.trips.find((entry) => entry.id === modal.tripId);
   const result = await shareTextContent(
-    `旅行AA · ${trip?.name || "旅行"}`,
+    `同行账本 · ${trip?.name || "旅行"}`,
     modal.text
   );
   if (result === "unsupported") {
@@ -2282,7 +2299,7 @@ async function shareExportText() {
 
 function createImageExportFile(blob, tripName, pageIndex, pageCount) {
   const suffix = pageCount > 1 ? `-${pageIndex + 1}` : "";
-  const filename = `${sanitizeFileName(tripName)}-旅行AA${suffix}.png`;
+  const filename = `${sanitizeFileName(tripName)}-同行账本${suffix}.png`;
   return new File([blob], filename, { type: "image/png" });
 }
 
@@ -2329,7 +2346,7 @@ async function shareExportImages() {
     createImageExportFile(page.blob, trip.name, index, pages.length)
   );
   const result = await shareFilesOrDownload(files, {
-    title: `旅行AA · ${trip.name}`,
+    title: `同行账本 · ${trip.name}`,
     text: `「${trip.name}」的行程与AA结算`
   });
   if (result === "downloaded") {
@@ -4447,19 +4464,23 @@ function renderExpenseEditor(trip, draft, expense, index, isPlay) {
   const selectedMembers = trip.members
     .map((member, memberIndex) => ({ member, memberIndex }))
     .filter(({ member }) => selectedIds.has(member.id));
-  const previewShares = splitMode === "custom" && customInputMode === "ratio"
+  const previewShares = splitMode === "custom"
     ? expenseSharesFor(trip, expense)
     : [];
   const fixedShareRows = selectedMembers.map(({ member, memberIndex }) => {
     const shareCents = Math.max(0, Math.round(Number(fixedShares[member.id]) || 0));
+    const finalCents = previewShares[memberIndex] || 0;
     return `
       <div class="fixed-share-row">
-        <span class="avatar" style="background:${memberColor(memberIndex)}">${escapeHtml(member.name.slice(0, 1))}</span>
-        <span class="fixed-share-name">${escapeHtml(member.name)}</span>
+        <span class="custom-split-member">
+          <span class="avatar" style="background:${memberColor(memberIndex)}">${escapeHtml(member.name.slice(0, 1))}</span>
+          <span class="fixed-share-name" title="${escapeHtml(member.name)}">${escapeHtml(member.name)}</span>
+        </span>
         <div class="fixed-share-input-wrap">
           <input class="input fixed-share-input" data-field="fixed-share" data-expense="${index}" data-member="${member.id}" inputmode="decimal" value="${shareCents ? (shareCents / 100).toFixed(2) : ""}" placeholder="0.00" aria-label="${escapeHtml(member.name)}承担金额" />
           <span class="muted">元</span>
         </div>
+        <span class="custom-split-total" id="fixed-share-total-${index}-${member.id}">${fmtYuan(finalCents)}元</span>
       </div>`;
   }).join("");
   const ratios = expenseRatios(expense);
@@ -4469,10 +4490,12 @@ function renderExpenseEditor(trip, draft, expense, index, isPlay) {
     const share = previewShares[memberIndex] || 0;
     return `
       <div class="ratio-row">
-        <span class="avatar" style="background:${memberColor(memberIndex)}">${escapeHtml(member.name.slice(0, 1))}</span>
-        <span class="fixed-share-name">${escapeHtml(member.name)}</span>
+        <span class="custom-split-member">
+          <span class="avatar" style="background:${memberColor(memberIndex)}">${escapeHtml(member.name.slice(0, 1))}</span>
+          <span class="fixed-share-name" title="${escapeHtml(member.name)}">${escapeHtml(member.name)}</span>
+        </span>
         <input class="input ratio-input" data-field="custom-ratio" data-expense="${index}" data-member="${member.id}" inputmode="numeric" value="${weight}" placeholder="1" aria-label="${escapeHtml(member.name)}比例" />
-        <span class="ratio-preview" id="ratio-preview-${index}-${member.id}">${fmtYuan(share)}元</span>
+        <span class="ratio-preview custom-split-total" id="ratio-preview-${index}-${member.id}">${fmtYuan(share)}元</span>
       </div>`;
   }).join("");
   const fixedTotal = expenseSelectedFixedTotalCents(trip, expense);
@@ -4490,10 +4513,16 @@ function renderExpenseEditor(trip, draft, expense, index, isPlay) {
       <div class="custom-value-title">${customInputMode === "amount" ? "个人金额" : "个人比例"}</div>
       ${customInputMode === "amount"
         ? selectedMembers.length
-          ? `<div class="fixed-share-list">${fixedShareRows}</div>`
+          ? `<div class="fixed-share-list">
+              <div class="custom-split-head"><span>成员</span><span>个人金额</span><span>合计</span></div>
+              ${fixedShareRows}
+            </div>`
           : `<div class="muted">请选择参与成员</div>`
         : selectedMembers.length
-          ? `<div class="fixed-share-list ratio-list"><div class="ratio-list-head"><span></span><span></span><span>比例</span><span>金额</span></div>${ratioRows}</div>`
+          ? `<div class="fixed-share-list ratio-list">
+              <div class="custom-split-head"><span>成员</span><span>比例</span><span>金额</span></div>
+              ${ratioRows}
+            </div>`
           : `<div class="muted">请选择参与成员</div>`}
       <div id="split-summary-${index}" class="split-summary ${summaryNeedsAttention ? "negative" : ""}">${escapeHtml(expenseSplitSummaryText(trip, expense))}</div>
     </div>
