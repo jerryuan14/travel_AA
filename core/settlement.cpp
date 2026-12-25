@@ -238,8 +238,16 @@ SettlementResult analyze(const std::vector<ExpenseInput>& expenses,
         transfer.amountCents <= 0) {
       continue;
     }
-    result.remainingNetCents[transfer.fromIndex] += transfer.amountCents;
-    result.remainingNetCents[transfer.toIndex] -= transfer.amountCents;
+    // 转账代表成员实际承担的支付：转出方增加已付，收款方减少已收补偿。
+    result.paidCents[transfer.fromIndex] += transfer.amountCents;
+    result.paidCents[transfer.toIndex] -= transfer.amountCents;
+    // 保持恒等式：剩余净额 = 调整后已支付 - 应承担金额。
+    result.remainingNetCents[transfer.fromIndex] =
+        result.paidCents[transfer.fromIndex] -
+        result.shouldPayCents[transfer.fromIndex];
+    result.remainingNetCents[transfer.toIndex] =
+        result.paidCents[transfer.toIndex] -
+        result.shouldPayCents[transfer.toIndex];
   }
 
   std::vector<long long> workingNet = result.remainingNetCents;
@@ -391,6 +399,12 @@ std::vector<PairwiseSummary> analyzePairwise(const std::vector<ExpenseInput>& ex
   for (PairwiseSummary& summary : summaries) {
     long long net = summary.aOwesB - summary.bOwesA;
     for (const CompletedTransferInput& transfer : completedTransfers) {
+      if (!validIndex(transfer.fromIndex, memberCount) ||
+          !validIndex(transfer.toIndex, memberCount) ||
+          transfer.fromIndex == transfer.toIndex ||
+          transfer.amountCents <= 0) {
+        continue;
+      }
       if (transfer.fromIndex == summary.memberA && transfer.toIndex == summary.memberB) {
         net -= transfer.amountCents;
       } else if (transfer.fromIndex == summary.memberB && transfer.toIndex == summary.memberA) {

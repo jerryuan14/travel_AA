@@ -10,7 +10,7 @@ const BACKUP_FORMAT = "travel-aa-backup";
 const BACKUP_VERSION = 2;
 const IMAGE_EXPORT_WIDTH = 1080;
 const IMAGE_EXPORT_MAX_HEIGHT = 2400;
-const CORE_WASM_URL = "./core.wasm?v=31";
+const CORE_WASM_URL = "./core.wasm?v=32";
 
 const CATEGORIES = [
   { id: "play", name: "游玩", color: "#738fbd", icon: "category-play", presets: ["景点", "乐园", "演唱会", "展会", "KTV", "电影", "桌游", "电玩", "手工", "团建", "运动"], subPresets: ["门票", "观光车", "索道", "景区项目", "旅拍", "导览", "装备租赁", "停车"] },

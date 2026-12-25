@@ -148,6 +148,13 @@ void testCompletedTransferDeduction() {
   transfer.amountCents = 4000;
 
   auto result = travel::analyze(expenses, {transfer}, 3);
+  CHECK(result.paidTotalCents == 30000);
+  CHECK(result.paidCents[0] == 26000);
+  CHECK(result.paidCents[1] == 4000);
+  CHECK(result.paidCents[2] == 0);
+  CHECK(result.originalNetCents[0] == 20000);
+  CHECK(result.originalNetCents[1] == -10000);
+  CHECK(result.originalNetCents[2] == -10000);
   CHECK(result.remainingNetCents[0] == 16000);
   CHECK(result.remainingNetCents[1] == -6000);
   CHECK(result.remainingNetCents[2] == -10000);
@@ -158,6 +165,59 @@ void testCompletedTransferDeduction() {
   CHECK(result.pendingTransfers[1].fromIndex == 1);
   CHECK(result.pendingTransfers[1].toIndex == 0);
   CHECK(result.pendingTransfers[1].amountCents == 6000);
+}
+
+void testTransfersCanSettleAllMembers() {
+  std::vector<ExpenseInput> expenses(1);
+  expenses[0].payerIndex = 0;
+  expenses[0].amountCents = 30000;
+  expenses[0].amountMode = 0;
+  expenses[0].participantIndices = {0, 1, 2};
+  expenses[0].paid = true;
+
+  std::vector<CompletedTransferInput> transfers(2);
+  transfers[0].fromIndex = 1;
+  transfers[0].toIndex = 0;
+  transfers[0].amountCents = 10000;
+  transfers[1].fromIndex = 2;
+  transfers[1].toIndex = 0;
+  transfers[1].amountCents = 10000;
+
+  auto result = travel::analyze(expenses, transfers, 3);
+  CHECK(result.paidTotalCents == 30000);
+  CHECK(result.paidCents[0] == 10000);
+  CHECK(result.paidCents[1] == 10000);
+  CHECK(result.paidCents[2] == 10000);
+  CHECK(result.remainingNetCents[0] == 0);
+  CHECK(result.remainingNetCents[1] == 0);
+  CHECK(result.remainingNetCents[2] == 0);
+  CHECK(result.pendingTransfers.empty());
+}
+
+void testInvalidTransfersDoNotAdjustPaidAmounts() {
+  std::vector<ExpenseInput> expenses(1);
+  expenses[0].payerIndex = 0;
+  expenses[0].amountCents = 30000;
+  expenses[0].amountMode = 0;
+  expenses[0].participantIndices = {0, 1, 2};
+  expenses[0].paid = true;
+
+  std::vector<CompletedTransferInput> transfers = {
+    {0, 0, 1000},
+    {1, 0, 0},
+    {1, 0, -1000},
+    {3, 0, 1000},
+    {0, 3, 1000}
+  };
+
+  auto result = travel::analyze(expenses, transfers, 3);
+  CHECK(result.paidTotalCents == 30000);
+  CHECK(result.paidCents[0] == 30000);
+  CHECK(result.paidCents[1] == 0);
+  CHECK(result.paidCents[2] == 0);
+  CHECK(result.remainingNetCents[0] == 20000);
+  CHECK(result.remainingNetCents[1] == -10000);
+  CHECK(result.remainingNetCents[2] == -10000);
 }
 
 void testPairwise() {
@@ -413,6 +473,8 @@ int main() {
   testUnpaidExcluded();
   testFullScenario();
   testCompletedTransferDeduction();
+  testTransfersCanSettleAllMembers();
+  testInvalidTransfersDoNotAdjustPaidAmounts();
   testPairwise();
   testPairwiseRemainingAfterTransfer();
   testMixedSplit();

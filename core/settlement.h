@@ -49,6 +49,7 @@ struct CompletedTransferInput {
 
 struct SettlementResult {
   long long paidTotalCents = 0;
+  // 各成员实际已付金额；记录已完成转账后，包含转出金额并扣除收到的金额。
   std::vector<long long> paidCents;
   std::vector<long long> shouldPayCents;
   std::vector<long long> originalNetCents;
